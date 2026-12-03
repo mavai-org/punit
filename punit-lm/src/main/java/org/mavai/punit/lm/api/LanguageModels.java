@@ -11,7 +11,8 @@ import org.mavai.punit.lm.LanguageModelServiceType;
  * <p>The map takes exactly the declarative keys ({@code system-prompt},
  * {@code provider}, {@code model}, {@code temperature}, {@code top-p},
  * {@code thinking}, {@code prompt-caching}, {@code response-schema},
- * {@code max-tokens}, {@code capabilities}) and goes through the same
+ * {@code max-tokens}, {@code deadline-ms}, {@code capabilities},
+ * {@code retry}) and goes through the same
  * validation catalogue, the same strict capability gate, the same
  * provider vetoes, and the same environment tier
  * ({@code mavai.llm.*} system properties, then {@code MAVAI_LLM_*}

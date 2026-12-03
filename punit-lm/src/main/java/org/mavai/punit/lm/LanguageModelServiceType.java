@@ -42,20 +42,27 @@ public final class LanguageModelServiceType implements ServiceType {
     public ConfiguredService configure(String serviceName, Map<String, Object> configuration) {
         LanguageModelParameters parameters =
                 ParameterValidation.validated(serviceName, configuration);
-        LmProvider provider = Providers.resolve(parameters.provider());
-        refuseUnhonoured(serviceName, provider, parameters);
-        veto(serviceName, provider, parameters);
+        refuseUnhonoured(serviceName, parameters);
         return ConfiguredLanguageModel.of(serviceName, parameters);
     }
 
     @Override
     public ExplorePoint explorePoint(String serviceName, Map<String, Object> configuration) {
-        LanguageModelParameters parameters =
-                ParameterValidation.validated(serviceName, configuration);
-        LmProvider provider = Providers.resolve(parameters.provider());
         List<String> notes = new ArrayList<>();
-        if (parameters.responseSchema() != null
-                && !Providers.honours(provider, parameters.capabilities(), "response-schema")) {
+        LanguageModelParameters parameters = degraded(serviceName,
+                ParameterValidation.validated(serviceName, configuration), notes);
+        return new ExplorePoint(ConfiguredLanguageModel.of(serviceName, parameters),
+                notes.isEmpty() ? null : String.join("; ", notes));
+    }
+
+    /**
+     * The lenient tier: the parameters with what the provider cannot
+     * honour dropped, each drop stated in a note.
+     */
+    static LanguageModelParameters degraded(
+            String serviceName, LanguageModelParameters parameters, List<String> notes) {
+        LmProvider provider = Providers.resolve(parameters.provider());
+        if (parameters.responseSchema() != null && !Providers.canSendSchema(provider)) {
             parameters = parameters.withoutResponseSchema();
             notes.add("provider '" + provider.name() + "' has no structured-output support in "
                     + "this reader — the response-schema is not sent for this configuration; "
@@ -77,25 +84,28 @@ public final class LanguageModelServiceType implements ServiceType {
                     + "are sampled without deliberation");
         }
         veto(serviceName, provider, parameters);
-        return new ExplorePoint(ConfiguredLanguageModel.of(serviceName, parameters),
-                notes.isEmpty() ? null : String.join("; ", notes));
+        return parameters;
     }
 
     /**
      * The strict tier: a declared key the adapter cannot honour is a
      * load-time refusal — never a silent drop, which would change what
      * is being measured while claiming the same configuration.
+     *
+     * <p>A schema is the exception to the capability allowance:
+     * declaring it is the author's to do, so it is sent wherever the
+     * adapter can encode it, and an endpoint that rejects it is
+     * reported as the rejection it is. Only an adapter with no way to
+     * send a schema refuses it here.
      */
-    private void refuseUnhonoured(
-            String serviceName, LmProvider provider, LanguageModelParameters parameters) {
-        if (parameters.responseSchema() != null
-                && !Providers.honours(provider, parameters.capabilities(), "response-schema")) {
+    static void refuseUnhonoured(String serviceName, LanguageModelParameters parameters) {
+        LmProvider provider = Providers.resolve(parameters.provider());
+        if (parameters.responseSchema() != null && !Providers.canSendSchema(provider)) {
             throw ParameterValidation.fail(serviceName,
                     "provider '" + provider.name() + "' has no structured-output support in "
                             + "this reader: a declared `response-schema:` cannot be honoured, "
                             + "and silently dropping it would change what is being measured. "
-                            + "Remove the schema, declare the capability if the endpoint "
-                            + "honours it, or choose a provider that supports it.");
+                            + "Remove the schema, or choose a provider that supports it.");
         }
         if (Boolean.TRUE.equals(parameters.promptCaching())
                 && !Providers.honours(provider, parameters.capabilities(), "prompt-caching")) {
@@ -115,10 +125,11 @@ public final class LanguageModelServiceType implements ServiceType {
                             + "declare the capability if the endpoint honours it, or choose a "
                             + "provider that supports it.");
         }
+        veto(serviceName, provider, parameters);
     }
 
     /** The vendor's own veto over an otherwise-valid combination, at load. */
-    private void veto(String serviceName, LmProvider provider, LanguageModelParameters parameters) {
+    private static void veto(String serviceName, LmProvider provider, LanguageModelParameters parameters) {
         String refusal = provider.constraint().apply(parameters);
         if (refusal != null) {
             throw ParameterValidation.fail(serviceName,

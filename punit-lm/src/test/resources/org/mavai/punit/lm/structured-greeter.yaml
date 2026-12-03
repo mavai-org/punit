@@ -1,0 +1,6 @@
+format: mavai-contract/1
+contract: greeter-answers-in-the-declared-shape
+service: structured-greeter
+criteria:
+  - { threshold: 0.5, contains: "greeting" }
+inputs: ["say hello"]

@@ -90,6 +90,19 @@ public final class Providers {
     }
 
     /**
+     * Whether the adapter's request body has a way to carry a schema.
+     * Declaring a schema is the author's to do: it is sent wherever the
+     * adapter can encode it, with no capability allowance required
+     * beside it, and an endpoint that rejects it produces a rejected
+     * invocation, reported as the error it is. Only an adapter with no
+     * wire form for a schema, or one that deliberately withholds it,
+     * refuses the declaration at load.
+     */
+    public static boolean canSendSchema(LmProvider provider) {
+        return declarableCapabilities(provider).contains("response-schema");
+    }
+
+    /**
      * Effective support: honoured by default, or turned on by the
      * author — the single question both the refuse-at-load
      * (test/measure) and the degrade-with-note (explore) paths ask, so

@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +34,10 @@ final class StubLlm implements AutoCloseable {
     private volatile int status = 200;
     private volatile String response = "{}";
     private volatile boolean stall;
+    private final Deque<Scripted> script = new ArrayDeque<>();
+
+    /** One scripted response; {@code retryAfter} is {@code null} for no header. */
+    private record Scripted(int status, String body, String retryAfter) {}
     private final CountDownLatch closed = new CountDownLatch(1);
 
     private StubLlm(HttpServer server) {
@@ -63,8 +69,17 @@ final class StubLlm implements AutoCloseable {
                     exchange.close();
                     return;
                 }
-                byte[] body = stub.response.getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(stub.status, body.length);
+                Scripted scripted;
+                synchronized (stub) {
+                    scripted = stub.script.isEmpty()
+                            ? new Scripted(stub.status, stub.response, null)
+                            : stub.script.removeFirst();
+                }
+                byte[] body = scripted.body().getBytes(StandardCharsets.UTF_8);
+                if (scripted.retryAfter() != null) {
+                    exchange.getResponseHeaders().add("Retry-After", scripted.retryAfter());
+                }
+                exchange.sendResponseHeaders(scripted.status(), body.length);
                 try (OutputStream out = exchange.getResponseBody()) {
                     out.write(body);
                 }
@@ -93,10 +108,36 @@ final class StubLlm implements AutoCloseable {
         return this;
     }
 
+    /**
+     * Answers the next request, once, with this response; scripted
+     * responses are served in order, before the standing one.
+     */
+    synchronized StubLlm first(int status, String body) {
+        script.addLast(new Scripted(status, body, null));
+        return this;
+    }
+
+    /** A scripted response carrying a {@code Retry-After} header. */
+    synchronized StubLlm first(int status, String body, String retryAfter) {
+        script.addLast(new Scripted(status, body, retryAfter));
+        return this;
+    }
+
     /** A canned OpenAI-compatible completion carrying the given text. */
     StubLlm completeWith(String text) {
-        return respond(200, "{\"choices\":[{\"message\":{\"content\":"
-                + quote(text) + "}}]}");
+        return respond(200, completion(text));
+    }
+
+    /** The body of an OpenAI-compatible completion carrying the given text. */
+    static String completion(String text) {
+        return "{\"choices\":[{\"message\":{\"content\":" + quote(text) + "}}]}";
+    }
+
+    /** The same, reporting the token usage of the exchange. */
+    static String completion(String text, long promptTokens, long completionTokens) {
+        return "{\"choices\":[{\"message\":{\"content\":" + quote(text) + "}}],"
+                + "\"usage\":{\"prompt_tokens\":" + promptTokens
+                + ",\"completion_tokens\":" + completionTokens + "}}";
     }
 
     /** A canned Anthropic messages response carrying the given blocks. */
@@ -107,6 +148,10 @@ final class StubLlm implements AutoCloseable {
     /** A canned Ollama chat response carrying the given text. */
     StubLlm ollamaWith(String text) {
         return respond(200, "{\"message\":{\"content\":" + quote(text) + "}}");
+    }
+
+    synchronized JsonNode request(int index) {
+        return requestBodies.get(index);
     }
 
     synchronized JsonNode lastRequest() {
