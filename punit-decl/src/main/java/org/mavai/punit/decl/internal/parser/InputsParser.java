@@ -58,7 +58,9 @@ final class InputsParser {
                 }
                 List<FormDeclaration> forms = new ArrayList<>();
                 for (Object formEntry : expectedEntries) {
-                    forms.add(FormParser.parse(requireMapping(formEntry, expectedWhere), expectedWhere, views));
+                    forms.add(FormParser.parseExpected(
+                            requireMapping(formEntry, expectedWhere), expectedWhere, views,
+                            rubric -> rubricText(rubric, expectedWhere, baseDir, roots)));
                 }
                 for (FormDeclaration declaration : forms) {
                     if (declaration.form() == PostconditionForm.PARSES) {
@@ -119,7 +121,7 @@ final class InputsParser {
         String key = single.getKey();
         Object value = single.getValue();
         if (key.equals("text")) {
-            return textPart(value, where, baseDir, roots);
+            return textValue(value, "text", where, baseDir, roots);
         }
         MediaKind kind = MediaKind.forKey(key);
         if (kind != null) {
@@ -133,8 +135,21 @@ final class InputsParser {
                 + ", or an `{input, expected}` entry");
     }
 
-    /** A {@code text:} part — an inline string, or {@code {file: <path>}} decoded as UTF-8 text. */
-    private static String textPart(Object value, String where, Path baseDir, Roots roots) {
+    /** A {@code rubric:} operand — non-empty inline text, or {@code {file: <path>}} read as UTF-8 text. */
+    private static String rubricText(Object value, String where, Path baseDir, Roots roots) {
+        boolean inline = value instanceof String text && !text.isEmpty();
+        boolean fileReference = value instanceof Map<?, ?> reference
+                && reference.size() == 1
+                && reference.get("file") instanceof String;
+        if (!inline && !fileReference) {
+            throw fail(where + ": `rubric:` is non-empty text or `{file: <path>}`");
+        }
+        return textValue(value, "rubric", where, baseDir, roots);
+    }
+
+    /** A text value under {@code key} — an inline string, or {@code {file: <path>}} decoded as UTF-8 text. */
+    private static String textValue(Object value, String key, String where, Path baseDir,
+            Roots roots) {
         if (value instanceof String text) {
             return text;
         }
@@ -148,10 +163,10 @@ final class InputsParser {
                         .decode(java.nio.ByteBuffer.wrap(resolved.data()))
                         .toString();
             } catch (CharacterCodingException error) {
-                throw fail(where + ": `text:` file is not valid UTF-8 text: " + error, error);
+                throw fail(where + ": `" + key + ":` file is not valid UTF-8 text: " + error, error);
             }
         }
-        throw fail(where + ": `text:` is a string or a `{file: <path>}` mapping");
+        throw fail(where + ": `" + key + ":` is a string or a `{file: <path>}` mapping");
     }
 
     private record Resolved(Path path, byte[] data) {}
