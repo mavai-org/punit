@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.judge.JudgeFinding;
 
 /**
  * The result of evaluating one postcondition against a service contract's raw
@@ -14,11 +15,32 @@ import org.mavai.outcome.Outcome;
  *                postcondition held, {@link Outcome.Fail} otherwise
  *                (the failure carries the reason)
  */
-public record PostconditionResult(String description, Outcome<?> outcome, boolean required) {
+public record PostconditionResult(String description, Outcome<?> outcome, boolean required,
+        Optional<JudgeFinding> judge) {
 
     public PostconditionResult {
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(outcome, "outcome");
+        Objects.requireNonNull(judge, "judge");
+    }
+
+    /** The result of a check that is not judged. */
+    public PostconditionResult(String description, Outcome<?> outcome, boolean required) {
+        this(description, outcome, required, Optional.empty());
+    }
+
+    /**
+     * The result of a judged check.
+     *
+     * @param outcome a pass for a judge's pass; otherwise a failure
+     *     carrying the judge's explanation, or the reason nothing was
+     *     delivered
+     * @param finding which judge, and how the check ended
+     */
+    public static PostconditionResult judged(String description, Outcome<?> outcome,
+            boolean required, JudgeFinding finding) {
+        Objects.requireNonNull(finding, "finding");
+        return new PostconditionResult(description, outcome, required, Optional.of(finding));
     }
 
     /** A required check's result — the default. */
@@ -30,8 +52,27 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
         return outcome.isOk();
     }
 
+    /**
+     * Whether the check failed. A judged check fails only on its
+     * judge's fail: a judge that reached no decision, or was not asked,
+     * has not failed the check.
+     */
     public boolean failed() {
-        return outcome.isFail();
+        return outcome.isFail()
+                && judge.map(finding -> finding.kind() == JudgeFinding.Kind.FAILED).orElse(true);
+    }
+
+    /**
+     * Whether a judge was asked and reached no decision: it answered
+     * that it cannot judge, or delivered nothing usable.
+     */
+    public boolean undecided() {
+        return judge.map(finding -> finding.kind().undecided()).orElse(false);
+    }
+
+    /** Whether a judge was not asked, the trial having already failed. */
+    public boolean skipped() {
+        return judge.map(finding -> finding.kind() == JudgeFinding.Kind.SKIPPED).orElse(false);
     }
 
     /**

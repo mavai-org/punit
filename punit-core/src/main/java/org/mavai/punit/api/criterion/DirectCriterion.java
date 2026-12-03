@@ -7,6 +7,8 @@ import java.util.Optional;
 
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
+import org.mavai.punit.api.TrialContext;
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A criterion whose postconditions evaluate directly against the
@@ -76,6 +78,26 @@ final class DirectCriterion<O> implements Criterion<O> {
     }
 
     @Override
+    public CriterionSampleResult evaluate(O value, Optional<O> expected, TrialContext trial) {
+        return evaluateChain(id, postconditions, value, expected, optionalSlack, trial);
+    }
+
+    @Override
+    public List<Judge> judges() {
+        return judgesOf(postconditions);
+    }
+
+    static <T> List<Judge> judgesOf(List<Postcondition<T>> chain) {
+        List<Judge> judges = new ArrayList<>();
+        for (Postcondition<T> p : chain) {
+            if (p instanceof Postcondition.Judged<T> judged) {
+                judges.add(judged.judge());
+            }
+        }
+        return List.copyOf(judges);
+    }
+
+    @Override
     public boolean requiresExpected() {
         for (Postcondition<O> p : postconditions) {
             if (p instanceof Postcondition.Matching<O>) {
@@ -119,11 +141,37 @@ final class DirectCriterion<O> implements Criterion<O> {
     static <T> CriterionSampleResult evaluateChain(
             String id, List<Postcondition<T>> chain, T value, Optional<T> expected,
             Optional<OptionalSlack> optionalSlack) {
+        return evaluateChain(id, chain, value, expected, optionalSlack, TrialContext.none());
+    }
+
+    /**
+     * Evaluates a chain for one trial. Every check is evaluated, in the
+     * order declared, with one exception: a judge is not asked once the
+     * trial has definitely failed the criterion. The trial fails when a
+     * required check failed or the optional failures exceed the slack;
+     * otherwise it is undecided when a judge that was asked reached no
+     * decision; otherwise it passes.
+     */
+    static <T> CriterionSampleResult evaluateChain(
+            String id, List<Postcondition<T>> chain, T value, Optional<T> expected,
+            Optional<OptionalSlack> optionalSlack, TrialContext trial) {
         List<PostconditionResult> results = new ArrayList<>();
+        // The largest slack this trial could still be granted: a
+        // percentage's budget grows with the optional checks that apply.
+        int optionalDeclared = 0;
+        for (Postcondition<T> p : chain) {
+            if (!p.required()) {
+                optionalDeclared++;
+            }
+        }
+        final int declared = optionalDeclared;
+        int largestBudget = optionalSlack.map(slack -> slack.resolve(declared)).orElse(0);
         boolean requiredFailed = false;
+        boolean undecided = false;
         int optionalApplicable = 0;
         int optionalFailed = 0;
         for (Postcondition<T> p : chain) {
+            boolean definitelyFailed = requiredFailed || optionalFailed > largestBudget;
             List<PostconditionResult> pResults = switch (p) {
                 case Postcondition.Leaf<T> leaf -> leaf.evaluateAll(value);
                 case Postcondition.Matching<T> m -> List.of(m.match(
@@ -134,9 +182,23 @@ final class DirectCriterion<O> implements Criterion<O> {
                                         + "should have caught this — the sampling's input "
                                         + "type must implement org.mavai.punit.api.Expected.")),
                         value));
+                case Postcondition.InputAware<T> aware ->
+                        List.of(aware.check(trial.input(aware.description()), value));
+                case Postcondition.Judged<T> judged -> {
+                    if (!judged.appliesTo(trial)) {
+                        yield List.of();
+                    }
+                    yield List.of(definitelyFailed ? judged.skipped() : judged.ask(trial, value));
+                }
             };
             results.addAll(pResults);
             for (PostconditionResult r : pResults) {
+                if (r.skipped()) {
+                    continue;
+                }
+                if (r.undecided()) {
+                    undecided = true;
+                }
                 if (r.required()) {
                     if (r.failed()) {
                         requiredFailed = true;
@@ -152,8 +214,11 @@ final class DirectCriterion<O> implements Criterion<O> {
         final int applicable = optionalApplicable;
         int budget = optionalSlack.map(slack -> slack.resolve(applicable)).orElse(0);
         boolean failed = requiredFailed || optionalFailed > budget;
-        return failed
-                ? CriterionSampleResult.fail(id, results)
+        if (failed) {
+            return CriterionSampleResult.fail(id, results);
+        }
+        return undecided
+                ? CriterionSampleResult.undecided(id, results)
                 : CriterionSampleResult.pass(id, results);
     }
 }

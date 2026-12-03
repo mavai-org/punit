@@ -45,4 +45,13 @@ public interface Judge {
      *     never counted against the service
      */
     Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker);
+
+    /**
+     * Whether this judge's instructions read a rubric. The default
+     * leaves it unstated, and a criterion may then give the judge a
+     * rubric or not.
+     */
+    default RubricUse rubricUse() {
+        return RubricUse.UNSTATED;
+    }
 }

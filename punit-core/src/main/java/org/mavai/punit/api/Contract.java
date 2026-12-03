@@ -320,7 +320,7 @@ public interface Contract<I, O> {
             requireMatchingCompatible(input);
         }
         ClauseEvaluation clauseEvaluation = result instanceof Ok<O> ok
-                ? evaluateClauses(ok.value(), expected)
+                ? evaluateClauses(ok.value(), expected, trialContext(input))
                 : ClauseEvaluation.empty();   // postcondition evaluation skipped on apply-level failure
 
         return new ServiceContractOutcome<>(
@@ -368,7 +368,11 @@ public interface Contract<I, O> {
         }
     }
 
-    private ClauseEvaluation evaluateClauses(O value, Optional<O> expected) {
+    private TrialContext trialContext(I input) {
+        return TrialContext.of(input, () -> judgedInput(input), judge -> TokenTracker.create());
+    }
+
+    private ClauseEvaluation evaluateClauses(O value, Optional<O> expected, TrialContext trial) {
         // Walk criteria via per-sample evaluate(value). For each criterion
         // we get a two-valued CriterionSampleResult; the verdict path
         // (which consumes a flat List<PostconditionResult>) is fed the
@@ -383,7 +387,7 @@ public interface Contract<I, O> {
         List<PostconditionResult> flat = new ArrayList<>();
         List<CriterionSampleResult> perCriterion = new ArrayList<>();
         for (Criterion<O> criterion : effectiveCriteria()) {
-            CriterionSampleResult result = criterion.evaluate(value, expected);
+            CriterionSampleResult result = criterion.evaluate(value, expected, trial);
             perCriterion.add(result);
             // A transform / no-value FAIL carries a reason and no
             // postcondition results: synthesise a single failed

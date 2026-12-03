@@ -1,7 +1,7 @@
 package org.mavai.punit.api.criterion;
 
 /**
- * The two-valued outcome of evaluating one criterion against one
+ * The outcome of evaluating one criterion against one
  * sample's produced value.
  *
  * <p>A criterion partitions the functional dimension into one
@@ -18,11 +18,16 @@ package org.mavai.punit.api.criterion;
  *       postcondition chain never ran (a transform / no-value
  *       failure). Both are failures of the trial; a FAIL of the
  *       second kind carries the failing reason for diagnostics.</li>
+ *   <li>{@link #UNDECIDED} — no check failed, and a judge that was
+ *       asked reached no decision: it answered that it cannot judge,
+ *       or delivered nothing usable. Only a criterion with a judged
+ *       check can be undecided.</li>
  * </ul>
  *
  * <p>A failed trial — of either kind — counts in the criterion's
- * denominator as a non-pass. The per-trial indicator is 0; it is
- * never undefined.
+ * denominator as a non-pass. The per-trial indicator is 0. An
+ * undecided trial counts neither as a pass nor as a failure, and is
+ * reported as its own count.
  *
  * <p>The criterion-aggregate verdict (PASS / FAIL / INCONCLUSIVE for
  * the whole criterion across all samples) is a separate concept built
@@ -34,5 +39,6 @@ package org.mavai.punit.api.criterion;
  */
 public enum CriterionSampleOutcome {
     PASS,
-    FAIL
+    FAIL,
+    UNDECIDED
 }

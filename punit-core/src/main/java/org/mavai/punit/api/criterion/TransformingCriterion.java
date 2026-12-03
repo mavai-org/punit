@@ -7,6 +7,8 @@ import java.util.function.Function;
 
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
+import org.mavai.punit.api.TrialContext;
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A criterion that first transforms the contract's output {@code O}
@@ -82,6 +84,16 @@ final class TransformingCriterion<O, D> implements Criterion<O> {
 
     @Override
     public CriterionSampleResult evaluate(O value) {
+        return evaluate(value, Optional.empty(), TrialContext.none());
+    }
+
+    @Override
+    public List<Judge> judges() {
+        return DirectCriterion.judgesOf(postconditions);
+    }
+
+    @Override
+    public CriterionSampleResult evaluate(O value, Optional<O> expected, TrialContext trial) {
         Outcome<D> derived;
         try {
             derived = transform.apply(value);
@@ -96,7 +108,8 @@ final class TransformingCriterion<O, D> implements Criterion<O> {
         return switch (derived) {
             case Outcome.Ok<D> ok ->
                     DirectCriterion.evaluateChain(
-                            id, postconditions, ok.value(), Optional.empty(), optionalSlack);
+                            id, postconditions, ok.value(), Optional.empty(), optionalSlack,
+                            trial);
             case Outcome.Fail<D> f ->
                     CriterionSampleResult.failedTransform(id, f);
         };
