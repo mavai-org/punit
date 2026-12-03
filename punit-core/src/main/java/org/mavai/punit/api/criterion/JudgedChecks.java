@@ -29,7 +29,12 @@ final class JudgedChecks {
         Objects.requireNonNull(judge, "judge");
         Objects.requireNonNull(response, "response");
         Objects.requireNonNull(rubric, "rubric");
-        if (judge.rubricUse() == RubricUse.NONE) {
+        if (judge.rubricUse() == RubricUse.REQUIRED && !rubric.givesRubrics()) {
+            throw new IllegalArgumentException(
+                    "Judge '" + judge.name() + "' compares the response with a rubric, and "
+                            + "this criterion gives it none. Use judgedBy(judge, rubric(...)).");
+        }
+        if (judge.rubricUse() == RubricUse.NONE && rubric.givesRubrics()) {
             throw new IllegalArgumentException(
                     "Judge '" + judge.name() + "' reads no rubric, and this criterion gives "
                             + "it one. Use judgedBy(judge) without a rubric.");

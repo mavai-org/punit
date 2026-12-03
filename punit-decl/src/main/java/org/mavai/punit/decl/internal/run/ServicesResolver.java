@@ -88,6 +88,11 @@ final class ServicesResolver {
         return configured.get(serviceName);
     }
 
+    /** The declared type of a defined service. */
+    String typeOf(String serviceName) {
+        return entries.get(serviceName).type();
+    }
+
     /** Whether a definition exists for the service name. */
     boolean isDefined(String serviceName) {
         return entries.containsKey(serviceName);

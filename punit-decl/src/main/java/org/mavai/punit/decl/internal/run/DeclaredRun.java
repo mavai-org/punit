@@ -173,10 +173,12 @@ public final class DeclaredRun implements Declared {
         }
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         List<Map<String, Object>> grid = services.explorationGrid(declaration.service());
         int perConfig = exploreBudget(declaration);
@@ -188,7 +190,7 @@ public final class DeclaredRun implements Declared {
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
-                                services, covariateFeed, configuration, inputs, true))
+                                services, identityFeed, configuration, inputs, true))
                         .inputs(inputs)
                         .samples(perConfig)
                         .build();
@@ -264,10 +266,12 @@ public final class DeclaredRun implements Declared {
 
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         Map<String, Object> initial = new java.util.LinkedHashMap<>(
                 services.baselineConfiguration(declaration.service()));
@@ -283,7 +287,7 @@ public final class DeclaredRun implements Declared {
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
-                                services, covariateFeed, configuration, inputs, false))
+                                services, identityFeed, configuration, inputs, false))
                         .inputs(inputs)
                         .samples(perIteration)
                         .build();
@@ -374,6 +378,17 @@ public final class DeclaredRun implements Declared {
         return 5;
     }
 
+    /** The covariate feed with one identity entry per judge the contract uses. */
+    private static Map<String, String> withJudges(
+            Map<String, String> covariateFeed, JudgeResolver judges) {
+        if (judges.used().isEmpty()) {
+            return covariateFeed;
+        }
+        Map<String, String> merged = new java.util.LinkedHashMap<>(covariateFeed);
+        merged.putAll(judges.covariates());
+        return merged;
+    }
+
     private ServiceContract<Map<String, Object>, Object, String> exploreContract(
             ContractDeclaration declaration,
             Criteria<String> criteria,
@@ -402,6 +417,11 @@ public final class DeclaredRun implements Declared {
             @Override
             public Criteria<String> criteria() {
                 return criteria;
+            }
+
+            @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
             }
 
             @Override
@@ -543,15 +563,23 @@ public final class DeclaredRun implements Declared {
         Map<String, String> covariates = new java.util.LinkedHashMap<>(configurationCovariates);
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, claims.tolerateByCriterion(), claims.power(),
-                registry);
+                registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        // Each judge the contract uses is part of the run's identity.
+        covariates.putAll(judges.covariates());
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
             @Override
             public Criteria<String> criteria() {
                 return criteria;
+            }
+
+            @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
             }
 
             @Override

@@ -3,6 +3,7 @@ package org.mavai.punit.api.criterion;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Where a judge's rubric comes from: a function of the input. A rubric
@@ -18,9 +19,11 @@ import java.util.function.Function;
 public final class RubricSource {
 
     private final Function<Object, String> source;
+    private final Predicate<Object> applies;   // null: the inputs that have a rubric
 
-    private RubricSource(Function<Object, String> source) {
+    private RubricSource(Function<Object, String> source, Predicate<Object> applies) {
         this.source = source;
+        this.applies = applies;
     }
 
     /**
@@ -33,7 +36,29 @@ public final class RubricSource {
      */
     public static RubricSource forInputs(Function<Object, String> source) {
         Objects.requireNonNull(source, "source");
-        return new RubricSource(source);
+        return new RubricSource(source, null);
+    }
+
+    /**
+     * A source that gives no rubric and limits a judge to some inputs,
+     * for code that builds criteria before a typed contract exists and
+     * states its judged checks per input.
+     *
+     * @param inputs the inputs the judge is asked about
+     */
+    public static RubricSource noRubricFor(Predicate<Object> inputs) {
+        Objects.requireNonNull(inputs, "inputs");
+        return new RubricSource(input -> null, inputs);
+    }
+
+    /** Whether this source gives rubrics at all. */
+    public boolean givesRubrics() {
+        return applies == null;
+    }
+
+    /** Whether a judge given this source is asked about the input. */
+    public boolean appliesTo(Object input) {
+        return applies == null ? rubricFor(input).isPresent() : applies.test(input);
     }
 
     /** The rubric for the given input; empty when the input has none. */

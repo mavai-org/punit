@@ -29,3 +29,26 @@ services:
     configuration:
       tone: from-the-definition
       certainty: 0.5
+  mentions-aspirin:
+    type: scripted-judge
+    configuration:
+      pass-when: "aspirin"
+  unclear-on-aspirin:
+    type: scripted-judge
+    configuration:
+      pass-when: "echo"
+      cannot-judge-when: "aspirin"
+  equivalent:
+    type: scripted-judge
+    configuration:
+      rubric-use: required
+  reads-no-rubric:
+    type: scripted-judge
+    configuration:
+      rubric-use: none
+      pass-when: "echo"
+      warning: "its name matches another stock instruction"
+  approves:
+    type: scripted-judge
+    configuration:
+      pass-when: "approved"

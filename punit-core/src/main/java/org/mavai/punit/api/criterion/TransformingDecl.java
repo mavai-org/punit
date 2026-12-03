@@ -248,7 +248,9 @@ public final class TransformingDecl<O, T> implements Decl<O> {
     /**
      * Puts a chosen part of the value to a judge, with no rubric.
      *
-     * @param response the part the judge is sent, as text
+     * @param response the part the judge is sent, as text; where it
+     *     gives {@code null} the part is absent, the check fails and
+     *     the judge is not asked
      */
     public TransformingDecl<O, T> judgedBy(Judge judge, Function<T, String> response) {
         return append(JudgedChecks.withoutRubric(judge, response));

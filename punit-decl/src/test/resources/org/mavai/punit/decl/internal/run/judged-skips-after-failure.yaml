@@ -1,0 +1,11 @@
+format: mavai-contract/1
+contract: judged-skips-after-failure
+service: echo-service
+criteria:
+  - name: on-topic
+    threshold: 0.9
+    postconditions:
+      - contains: "never in the response"
+      - judge: mentions-aspirin
+inputs:
+  - "Can children take aspirin?"

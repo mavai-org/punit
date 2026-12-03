@@ -256,7 +256,8 @@ class FormatConformanceTest {
             ContractDeclaration declaration = ContractParser.parse(text, path);
             StockViews views = new StockViews(declaration, registry);
             CriteriaCompiler compiler = new CriteriaCompiler(
-                    declaration, views, Map.of(), null, registry);
+                    declaration, views, Map.of(), null, registry,
+                    JudgeResolver.withoutServices());
             compiler.validateEagerly();
             compiler.compile();
         } else {

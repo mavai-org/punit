@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -18,6 +19,9 @@ import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.ThresholdOrigin;
+import org.mavai.punit.api.criterion.RubricSource;
+import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.RubricUse;
 import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.criterion.CriterionDecl;
@@ -55,15 +59,18 @@ final class CriteriaCompiler {
     private final Map<String, Double> tolerateOverrides;
     private final Double power;
     private final BindingsRegistry registry;
+    private final JudgeResolver judges;
     private final Map<Object, List<FormDeclaration>> expectations = new IdentityHashMap<>();
 
     CriteriaCompiler(ContractDeclaration declaration, StockViews views,
-            Map<String, Double> tolerateOverrides, Double power, BindingsRegistry registry) {
+            Map<String, Double> tolerateOverrides, Double power, BindingsRegistry registry,
+            JudgeResolver judges) {
         this.declaration = declaration;
         this.views = views;
         this.tolerateOverrides = tolerateOverrides;
         this.power = power;
         this.registry = registry;
+        this.judges = judges;
         for (InputDeclaration input : declaration.inputs()) {
             if (input.hasExpectations()) {
                 expectations.put(input.value(), input.expected());
@@ -133,8 +140,12 @@ final class CriteriaCompiler {
                     : decl.contractRef(criterion.contractRef());
         }
         for (FormDeclaration form : criterion.forms()) {
-            Check check = compileForm(form);
-            decl = decl.satisfies(check.name(), response -> check.evaluate((String) response));
+            if (form.form() == PostconditionForm.JUDGE) {
+                decl = decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form));
+            } else {
+                Check check = compileForm(form);
+                decl = decl.satisfies(check.name(), response -> check.evaluate((String) response));
+            }
             if (form.optional()) {
                 decl = decl.optional();
             }
@@ -149,6 +160,21 @@ final class CriteriaCompiler {
             for (int index = 0; index < inputs.size(); index++) {
                 Object inputValue = inputs.get(index).value();
                 for (FormDeclaration form : inputs.get(index).expected()) {
+                    if (form.form() == PostconditionForm.JUDGE) {
+                        // A judged expectation is put to its judge for
+                        // this input only, with this input's rubric.
+                        String rubric = form.rubric();
+                        decl = rubric == null
+                                ? decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form),
+                                        RubricSource.noRubricFor(input -> input == inputValue))
+                                : decl.judgedBy(judgeWithRubric(form), judgedSubject(form),
+                                        RubricSource.forInputs(
+                                                input -> input == inputValue ? rubric : null));
+                        if (form.optional()) {
+                            decl = decl.optional();
+                        }
+                        continue;
+                    }
                     Check check = compileExpectedForm(form, inputValue);
                     String name = "input " + index + ": " + check.name();
                     // Identity, not equality: inputs with equal values are
@@ -171,6 +197,65 @@ final class CriteriaCompiler {
 
     private static ThresholdOrigin origin(String key) {
         return ThresholdOrigin.valueOf(key.toUpperCase(Locale.ROOT));
+    }
+
+    // ── Judged forms ──────────────────────────────────────────────
+
+    private Judge judgeWithoutRubric(FormDeclaration form) {
+        Judge judge = judges.judge((String) form.argument()).instrument();
+        if (judge.rubricUse() == RubricUse.REQUIRED) {
+            throw new ContractConfigurationException(
+                    "`judge: " + judge.name() + "` compares the response with a rubric, and "
+                            + "this check gives it none — put the judge under an input's "
+                            + "`expected:` with a `rubric:`");
+        }
+        return judge;
+    }
+
+    private Judge judgeWithRubric(FormDeclaration form) {
+        Judge judge = judges.judge((String) form.argument()).instrument();
+        if (judge.rubricUse() == RubricUse.NONE) {
+            throw new ContractConfigurationException(
+                    "`judge: " + judge.name() + "` reads no rubric — remove the `rubric:` "
+                            + "beside it");
+        }
+        return judge;
+    }
+
+    /**
+     * The part of the response a judged form sends its judge. With no
+     * path it is the view's value; with a path it is the selection as
+     * one value, a single selected value as itself and several as one
+     * list. Where the view does not parse or the path selects nothing,
+     * there is nothing to judge: the check fails and the judge is not
+     * asked.
+     */
+    private Function<String, String> judgedSubject(FormDeclaration form) {
+        if (form.view().equals(FormDeclaration.RAW_VIEW)) {
+            return response -> response;
+        }
+        Selection selection = form.path() == null
+                ? null
+                : compileSelection(views.transformation(form.view()), form.path());
+        return response -> {
+            Outcome<Object> parsed = views.view(form.view(), response);
+            if (!(parsed instanceof Outcome.Ok<Object> ok)) {
+                return null;
+            }
+            if (selection == null) {
+                return JudgedText.of(ok.value());
+            }
+            List<Object> selected;
+            try {
+                selected = selection.select(ok.value());
+            } catch (RuntimeException error) {
+                return null;
+            }
+            if (selected.isEmpty()) {
+                return null;
+            }
+            return JudgedText.of(selected.size() == 1 ? selected.get(0) : selected);
+        };
     }
 
     // ── Form compilation ──────────────────────────────────────────
@@ -687,12 +772,26 @@ final class CriteriaCompiler {
     void validateEagerly() {
         for (CriterionDeclaration criterion : declaration.criteria()) {
             for (FormDeclaration form : criterion.forms()) {
-                compileForm(form);
+                if (form.form() == PostconditionForm.JUDGE) {
+                    judgeWithoutRubric(form);
+                    judgedSubject(form);
+                } else {
+                    compileForm(form);
+                }
             }
         }
         for (InputDeclaration input : declaration.inputs()) {
             for (FormDeclaration form : input.expected()) {
-                compileExpectedForm(form, input.value());
+                if (form.form() == PostconditionForm.JUDGE) {
+                    if (form.rubric() == null) {
+                        judgeWithoutRubric(form);
+                    } else {
+                        judgeWithRubric(form);
+                    }
+                    judgedSubject(form);
+                } else {
+                    compileExpectedForm(form, input.value());
+                }
             }
         }
     }

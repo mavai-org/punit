@@ -1,0 +1,10 @@
+format: mavai-contract/1
+contract: judged-rubric-per-input-fails
+service: echo-service
+criteria:
+  - name: correct
+    threshold: 0.9
+    contains: "echo"
+inputs:
+  - input: "Can children take aspirin?"
+    expected: { judge: equivalent, rubric: "Not under 16." }

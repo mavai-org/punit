@@ -2,6 +2,7 @@ package org.mavai.punit.api;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.mavai.outcome.Outcome;
@@ -380,8 +381,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
          * has a rubric source that yields no rubric for the input.
          */
         public boolean appliesTo(TrialContext trial) {
-            return rubric == null
-                    || rubric.rubricFor(trial.input(description())).isPresent();
+            return rubric == null || rubric.appliesTo(trial.input(description()));
         }
 
         /**
@@ -392,15 +392,19 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
          */
         public PostconditionResult ask(TrialContext trial, T value) {
             String description = description();
-            JudgeRequest request = JudgeRequest.of(
-                    trial.judgedInput(description),
-                    Objects.requireNonNull(response.apply(value),
-                            "the response given to judge '" + judge.name() + "' is null"));
+            String judgedText = response.apply(value);
+            if (judgedText == null) {
+                // The part of the response this check judges is absent:
+                // the check fails, and the judge is not asked.
+                return PostconditionResult.failed(description,
+                        "the part of the response to judge is absent", required);
+            }
+            JudgeRequest request = JudgeRequest.of(trial.judgedInput(description), judgedText);
             if (rubric != null) {
-                request = request.withRubric(rubric.rubricFor(trial.input(description))
-                        .orElseThrow(() -> new IllegalStateException(
-                                "judge '" + judge.name() + "' was asked about an input "
-                                        + "that has no rubric")));
+                Optional<String> text = rubric.rubricFor(trial.input(description));
+                if (text.isPresent()) {
+                    request = request.withRubric(text.get());
+                }
             }
             Outcome<Judgement> answer;
             try {

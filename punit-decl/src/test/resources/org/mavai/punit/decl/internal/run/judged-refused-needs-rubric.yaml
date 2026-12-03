@@ -1,0 +1,9 @@
+format: mavai-contract/1
+contract: judged-refused-needs-rubric
+service: echo-service
+criteria:
+  - name: on-topic
+    threshold: 0.9
+    judge: equivalent
+inputs:
+  - "Can children take aspirin?"
