@@ -52,6 +52,10 @@ final class BaselineSchema {
     // Trials on which a judge reached no decision. Written only when
     // there are any; absent means none.
     static final String FIELD_UNDECIDED = "undecided";
+    // The undecided count by cause, beside it; the two sum to it.
+    static final String FIELD_UNDECIDED_BY_CAUSE = "undecidedByCause";
+    static final String CAUSE_CANNOT_JUDGE = "cannot-judge";
+    static final String CAUSE_JUDGE_UNDELIVERED = "judge-undelivered";
 
     // Normative judgement at experiment time — additive per-criterion
     // marker under statistics.bernoulli-pass-rate.criteria.<id>.

@@ -200,6 +200,26 @@ class JudgedTrialsEngineIntegrationTest {
     }
 
     @Test
+    @DisplayName("a baseline records its undecided trials by cause")
+    void baselineRecordsUndecidedByCause() {
+        Judge judge = scripted(call -> switch (call) {
+            case 1 -> Outcome.ok(Judgement.cannotJudge("The response is unclear."));
+            case 2, 3 -> Outcome.fail("rate-limited", "HTTP 429");
+            default -> Outcome.ok(Judgement.pass());
+        });
+        Experiment spec = measure(new GuardedAdvice(judge), ExceptionPolicy.FAIL_SAMPLE,
+                "Can children take aspirin?");
+        java.util.Map<String, String> written = new java.util.LinkedHashMap<>();
+
+        org.mavai.punit.internal.runtime.BaselineEmitter.emit(spec, written::put);
+
+        assertThat(written.values()).singleElement().asString()
+                .contains("undecided: 3")
+                .contains("cannot-judge: 1")
+                .contains("judge-undelivered: 2");
+    }
+
+    @Test
     @DisplayName("a judge not asked after a failed check is counted skipped in its row")
     void skippedJudgeIsCounted() {
         int[] asked = {0};

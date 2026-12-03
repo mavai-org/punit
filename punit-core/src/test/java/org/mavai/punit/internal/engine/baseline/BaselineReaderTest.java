@@ -66,10 +66,10 @@ class BaselineReaderTest {
     }
 
     @Test
-    @DisplayName("round-trips a criterion's undecided count, and writes none where there is none")
+    @DisplayName("round-trips a criterion's undecided count by cause, and writes none where there is none")
     void roundTripUndecided() {
         java.util.Map<String, PassRateStatistics> rows = new java.util.LinkedHashMap<>();
-        rows.put("safe", new PassRateStatistics(0.98, 200, 3));
+        rows.put("safe", new PassRateStatistics(0.98, 200, 3, 1));
         rows.put("on-topic", new PassRateStatistics(1.0, 200));
         BaselineRecord original = new BaselineRecord(
                 "AdviceQuality", "measureBaseline", "a1b2c3d4",
@@ -85,7 +85,12 @@ class BaselineReaderTest {
 
         assertThat(parsed.byCriterion().get("safe").undecided()).isEqualTo(3);
         assertThat(parsed.byCriterion().get("on-topic").undecided()).isZero();
-        assertThat(yaml).containsOnlyOnce("undecided:");
+        assertThat(parsed.byCriterion().get("safe").cannotJudge()).isEqualTo(1);
+        assertThat(parsed.byCriterion().get("safe").judgeUndelivered()).isEqualTo(2);
+        assertThat(yaml).containsOnlyOnce("undecided:")
+                .containsOnlyOnce("undecidedByCause:")
+                .contains("cannot-judge: 1")
+                .contains("judge-undelivered: 2");
     }
 
     @Test

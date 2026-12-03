@@ -8,7 +8,9 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_GENE
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_INPUTS_IDENTITY;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_METHOD_NAME;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_OBSERVED_PASS_RATE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.CAUSE_CANNOT_JUDGE;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED_BY_CAUSE;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_PERCENTILES;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SAMPLE_COUNT;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SCHEMA_VERSION;
@@ -286,8 +288,13 @@ public final class BaselineReader {
                 int rowUndecided = row.containsKey(FIELD_UNDECIDED)
                         ? requireInt(row, FIELD_UNDECIDED)
                         : 0;
-                byCriterion.put(c.getKey(),
-                        new PassRateStatistics(observed, rowSampleCount, rowUndecided));
+                // Absent beside an undecided count: a baseline written
+                // before the causes were, read as no judgement delivered.
+                int rowCannotJudge = row.containsKey(FIELD_UNDECIDED_BY_CAUSE)
+                        ? requireInt(requireMap(row, FIELD_UNDECIDED_BY_CAUSE), CAUSE_CANNOT_JUDGE)
+                        : 0;
+                byCriterion.put(c.getKey(), new PassRateStatistics(
+                        observed, rowSampleCount, rowUndecided, rowCannotJudge));
             }
             return new PerCriterionPassRateStatistics(byCriterion);
         }
