@@ -10,6 +10,7 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_GENE
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_INPUTS_IDENTITY;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_METHOD_NAME;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_OBSERVED_PASS_RATE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_PERCENTILES;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SAMPLE_COUNT;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SCHEMA_VERSION;
@@ -225,6 +226,9 @@ public final class BaselineWriter {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put(FIELD_OBSERVED_PASS_RATE, e.getValue().observedPassRate());
             entry.put(FIELD_SAMPLE_COUNT, e.getValue().sampleCount());
+            if (e.getValue().undecided() > 0) {
+                entry.put(FIELD_UNDECIDED, e.getValue().undecided());
+            }
             // Additive, documentary marker: the measure run's
             // judgement of this criterion against its stipulated
             // threshold. Emitted only for normative criteria; the

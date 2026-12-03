@@ -201,6 +201,7 @@ public final class Engine {
                 new LinkedHashMap<>();
         private static final int EXEMPLAR_CAP_PER_CLAUSE = 3;
         private int successes = 0;
+        private int undecided;
         private int failures = 0;
         private int retainedFailures = 0;
         private long tokensConsumed = 0L;
@@ -303,6 +304,9 @@ public final class Engine {
             boolean ok = stamped.value().isOk();
             if (ok) {
                 successes++;
+                if (isUndecided(stamped)) {
+                    undecided++;
+                }
                 retained.add(stamped);
                 passingForLatency.add(stamped);
             } else {
@@ -351,8 +355,10 @@ public final class Engine {
                 tracker.recordEarlyTermination(TerminationReason.IMPOSSIBILITY);
                 return;
             }
+            // A trial no judge decided may yet count as a failure, so only
+            // the decided passes can guarantee success.
             if (earlyTermination.get().successStopAllowed()
-                    && successes >= requiredSuccesses && remaining > 0) {
+                    && successes - undecided >= requiredSuccesses && remaining > 0) {
                 tracker.recordEarlyTermination(TerminationReason.SUCCESS_GUARANTEED);
             }
         }
@@ -374,6 +380,17 @@ public final class Engine {
             }
         }
 
+        /** A trial that failed no criterion and that a judge left undecided. */
+        private static boolean isUndecided(ServiceContractOutcome<?, ?> stamped) {
+            for (var entry : stamped.criterionSampleResults()) {
+                if (entry.outcome()
+                        == org.mavai.punit.api.criterion.CriterionSampleOutcome.UNDECIDED) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private static final class MutableFailureBucket {
             int count = 0;
             final List<FailureExemplar> exemplars = new ArrayList<>();
@@ -384,6 +401,7 @@ public final class Engine {
             int conditionFail = 0;
             int transformFail = 0;
             int applyFail = 0;
+            int undecided = 0;
         }
 
         private void recordCriterionSampleOutcomes(ServiceContractOutcome<?, OT> stamped) {
@@ -401,6 +419,7 @@ public final class Engine {
                         entry.criterionId(), k -> new MutableCriterionCounts());
                 switch (entry.outcome()) {
                     case PASS -> counts.pass++;
+                    case UNDECIDED -> counts.undecided++;
                     case FAIL -> {
                         // A FAIL carrying a reason is a transform /
                         // no-value failure (the chain never ran); one
@@ -474,7 +493,8 @@ public final class Engine {
             for (var e : criterionCounts.entrySet()) {
                 MutableCriterionCounts c = e.getValue();
                 out.add(new CriterionSampleCounts(
-                        e.getKey(), c.pass, c.conditionFail, c.transformFail, c.applyFail));
+                        e.getKey(), c.pass, c.conditionFail, c.transformFail, c.applyFail,
+                        c.undecided));
             }
             return List.copyOf(out);
         }

@@ -58,10 +58,15 @@ public record CriterionSampleCounts(
         int pass,
         int conditionFail,
         int transformFail,
-        int applyFail) {
+        int applyFail,
+        int undecided) {
 
     public CriterionSampleCounts {
         Objects.requireNonNull(criterionId, "criterionId");
+        if (undecided < 0) {
+            throw new IllegalArgumentException(
+                    "counts must be non-negative; got undecided=" + undecided);
+        }
         if (pass < 0 || conditionFail < 0 || transformFail < 0 || applyFail < 0) {
             throw new IllegalArgumentException(
                     "counts must be non-negative; got pass=" + pass
@@ -82,8 +87,14 @@ public record CriterionSampleCounts(
     }
 
     /** Sum of all per-criterion sample outcomes — the denominator. */
+    /** The counts of a criterion with no undecided trial. */
+    public CriterionSampleCounts(
+            String criterionId, int pass, int conditionFail, int transformFail, int applyFail) {
+        this(criterionId, pass, conditionFail, transformFail, applyFail, 0);
+    }
+
     public int total() {
-        return pass + fail();
+        return pass + fail() + undecided;
     }
 
     /**

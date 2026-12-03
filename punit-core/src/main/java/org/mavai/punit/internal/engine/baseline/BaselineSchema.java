@@ -49,6 +49,9 @@ final class BaselineSchema {
 
     // PassRate / PassRateStatistics
     static final String FIELD_OBSERVED_PASS_RATE = "observedPassRate";
+    // Trials on which a judge reached no decision. Written only when
+    // there are any; absent means none.
+    static final String FIELD_UNDECIDED = "undecided";
 
     // Normative judgement at experiment time — additive per-criterion
     // marker under statistics.bernoulli-pass-rate.criteria.<id>.

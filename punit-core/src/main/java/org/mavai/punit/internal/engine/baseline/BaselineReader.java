@@ -8,6 +8,7 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_GENE
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_INPUTS_IDENTITY;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_METHOD_NAME;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_OBSERVED_PASS_RATE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_PERCENTILES;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SAMPLE_COUNT;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SCHEMA_VERSION;
@@ -282,8 +283,11 @@ public final class BaselineReader {
                         "statistics." + criterionName + ".criteria." + c.getKey());
                 double observed = requireDouble(row, FIELD_OBSERVED_PASS_RATE);
                 int rowSampleCount = requireInt(row, FIELD_SAMPLE_COUNT);
+                int rowUndecided = row.containsKey(FIELD_UNDECIDED)
+                        ? requireInt(row, FIELD_UNDECIDED)
+                        : 0;
                 byCriterion.put(c.getKey(),
-                        new PassRateStatistics(observed, rowSampleCount));
+                        new PassRateStatistics(observed, rowSampleCount, rowUndecided));
             }
             return new PerCriterionPassRateStatistics(byCriterion);
         }

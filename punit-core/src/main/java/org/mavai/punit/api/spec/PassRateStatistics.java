@@ -9,9 +9,19 @@ package org.mavai.punit.api.spec;
  */
 public record PassRateStatistics(
         double observedPassRate,
-        @Override int sampleCount) implements BaselineStatistics {
+        @Override int sampleCount,
+        int undecided) implements BaselineStatistics {
+
+    /** The statistics of a criterion whose baseline has no undecided trial. */
+    public PassRateStatistics(double observedPassRate, int sampleCount) {
+        this(observedPassRate, sampleCount, 0);
+    }
 
     public PassRateStatistics {
+        if (undecided < 0 || undecided > sampleCount) {
+            throw new IllegalArgumentException(
+                    "undecided must be in [0, sampleCount], got " + undecided);
+        }
         if (Double.isNaN(observedPassRate)
                 || observedPassRate < 0.0
                 || observedPassRate > 1.0) {

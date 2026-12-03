@@ -319,12 +319,15 @@ public final class BaselineEmitter {
             SampleSummary<?> summary) {
         Map<String, PassRateStatistics> byCriterion = new LinkedHashMap<>();
         for (CriterionSampleCounts c : summary.criterionSampleCounts()) {
-            int criterionTotal = c.pass() + c.fail();
+            // Three counts: the rate is passes over every trial, so the
+            // undecided trials count as fails in it, and they are also
+            // recorded as their own count.
+            int criterionTotal = c.total();
             double observed = criterionTotal == 0
                     ? 0.0
                     : (double) c.pass() / (double) criterionTotal;
             byCriterion.put(c.criterionId(),
-                    new PassRateStatistics(observed, criterionTotal));
+                    new PassRateStatistics(observed, criterionTotal, c.undecided()));
         }
         return new PerCriterionPassRateStatistics(byCriterion);
     }
