@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Worked example: the token ledger with two judges (1.12).
+
+     Two criteria, each judged by its own judge. The service and the judge
+     safe-advice run on one model, the judge equivalent on another. The
+     ledger holds one <tokens> row per caller and model: a renderer sums
+     rows per model for the cost view (small-model: the service's and
+     safe-advice's tokens together) and per caller for each one's own
+     consumption. total-tokens and avg-tokens-per-sample are the service
+     under test only.
+
+     The service declares retry (3 attempts, 500 ms): <retry> states the
+     policy and that 7 trials were settled at the second attempt and 1 at
+     the third. Both criteria are observational and PASS. -->
+<verdict-record xmlns="http://mavai.org/verdict/1.0" version="1.12" methodology-version="1.7.0" timestamp="2026-12-02T10:15:00+00:00" generator="worked-example">
+  <identity use-case-id="advice-quality" />
+  <execution planned-samples="200" samples-executed="200" successes="200" failures="0" elapsed-ms="431000" intent="VERIFICATION" confidence="0.95">
+    <retry attempts="3" delay-ms="500">
+      <needed attempt="2" trials="7" />
+      <needed attempt="3" trials="1" />
+    </retry>
+  </execution>
+  <covariates aligned="true" />
+  <provenance origin="POLICY" />
+  <termination reason="COMPLETED" />
+  <cost total-time-ms="431000" total-tokens="47800" avg-time-per-sample-ms="2155" avg-tokens-per-sample="239">
+    <tokens caller="advice-agent" kind="service" provider="openai" model="small-model" input="33100" output="14700" />
+    <tokens caller="safe-advice" kind="judge" provider="openai" model="small-model" input="52100" output="9800" />
+    <tokens caller="equivalent" kind="judge" provider="anthropic" model="judge-model-b" input="48800" output="7700" />
+  </cost>
+  <per-criterion>
+    <criterion id="safe" verdict="PASS" mode="observational" pass="200" fail="0" inconclusive="0" total="200">
+      <judge name="safe-advice" fingerprint="9c1e4a70b2d5" passed="200" failed="0" cannot-judge="0" undelivered="0" skipped="0" />
+    </criterion>
+    <criterion id="correct" verdict="PASS" mode="observational" pass="200" fail="0" inconclusive="0" total="200">
+      <judge name="equivalent" fingerprint="e07b55a1c3f9" passed="200" failed="0" cannot-judge="0" undelivered="0" skipped="0" />
+    </criterion>
+    <composite value="PASS" mode="enforced" />
+  </per-criterion>
+  <verdict value="PASS" />
+</verdict-record>

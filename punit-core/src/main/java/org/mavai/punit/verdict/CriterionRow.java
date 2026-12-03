@@ -49,6 +49,12 @@ import java.util.Objects;
  *                      count can pass (a compliance design too small)
  * @param mode          inferential, or observational for a zero-failures
  *                      criterion
+ * @param undecided     trials on which a judge gave no verdict; never
+ *                      counted in {@code fail}
+ * @param decidedByJudgeFailures whether the row is INCONCLUSIVE because
+ *                      its rule gave different results with the undecided
+ *                      trials counted as fails and as passes
+ * @param judges        what each judge the criterion names did
  */
 // mavai-ref: JVI-8E4WNW5 — do not remove (resolves in mavai-orchestrator)
 public record CriterionRow(
@@ -61,7 +67,26 @@ public record CriterionRow(
         double threshold,
         java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule,
         java.util.OptionalInt requiredPass,
-        CriterionMode mode) {
+        CriterionMode mode,
+        int undecided,
+        boolean decidedByJudgeFailures,
+        java.util.List<org.mavai.punit.api.spec.JudgeActivity> judges) {
+
+    /** A row of a criterion that names no judge. */
+    public CriterionRow(
+            String criterionId,
+            org.mavai.punit.api.spec.Verdict verdict,
+            int pass,
+            int fail,
+            int inconclusive,
+            double observedRate,
+            double threshold,
+            java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule,
+            java.util.OptionalInt requiredPass,
+            CriterionMode mode) {
+        this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
+                decisionRule, requiredPass, mode, 0, false, java.util.List.of());
+    }
 
     /** An inferential row. */
     public CriterionRow(
@@ -122,12 +147,36 @@ public record CriterionRow(
                     "an observational row states its counts alone: no observed rate, "
                             + "threshold, decision rule or required count");
         }
-        if (pass < 0 || fail < 0 || inconclusive < 0) {
+        if (pass < 0 || fail < 0 || inconclusive < 0 || undecided < 0) {
             throw new IllegalArgumentException(
                     "counts must be non-negative; got pass=" + pass
                             + ", fail=" + fail
-                            + ", inconclusive=" + inconclusive);
+                            + ", inconclusive=" + inconclusive
+                            + ", undecided=" + undecided);
         }
+        if (decidedByJudgeFailures && verdict != org.mavai.punit.api.spec.Verdict.INCONCLUSIVE) {
+            throw new IllegalArgumentException(
+                    "only an INCONCLUSIVE row is decided by judge failures; got " + verdict);
+        }
+        judges = java.util.List.copyOf(Objects.requireNonNull(judges, "judges"));
+    }
+
+    /**
+     * This row with what its judges did.
+     *
+     * @param undecided trials on which a judge gave no verdict, never
+     *     counted in {@code fail}
+     * @param decidedByJudgeFailures whether the row is INCONCLUSIVE
+     *     because its rule gave different results with the undecided
+     *     trials counted as fails and as passes
+     * @param judges one entry per judge the criterion names
+     */
+    public CriterionRow judged(
+            int undecided, boolean decidedByJudgeFailures,
+            java.util.List<org.mavai.punit.api.spec.JudgeActivity> judges) {
+        return new CriterionRow(criterionId, verdict, pass, fail, inconclusive, observedRate,
+                threshold, decisionRule, requiredPass, mode, undecided, decidedByJudgeFailures,
+                judges);
     }
 
     /**
@@ -152,6 +201,6 @@ public record CriterionRow(
 
     /** Sum of all per-criterion sample outcomes — the marginal denominator. */
     public int total() {
-        return pass + fail + inconclusive;
+        return pass + fail + inconclusive + undecided;
     }
 }

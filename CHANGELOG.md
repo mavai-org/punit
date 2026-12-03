@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Verdict records are verdict-1.12**, additive over 1.11. A criterion with
+  trials a judge left undecided states them in `undecided`, apart from
+  `fail`, and states `cause="decided-by-judge-failures"` when they decide
+  it. Each judge a criterion names has a `judge` child: its fingerprint,
+  its passed, failed, cannot-judge, undelivered and skipped counts, the
+  undelivered judgements by delivery cause, the first three failed
+  requests and the judge's reasoning for the first three trials it failed,
+  with the counts beyond. Standings rows state `cannot-judge` and
+  `judge-undelivered`. The token rows of `cost`, a judge's retries and a
+  budget's owner are not written yet.
+- **A run stopped by a judge that cannot be used is recorded before the
+  defect surfaces**: termination reason `JUDGE_DEFECT` naming the judge
+  and what refused it, each criterion's counts so far, and no verdict
+  value.
+- **The console and the verbose statistical breakdown disclose each
+  judge**: its fingerprint, its counts, the judgements that did not
+  arrive and its reasoning for the trials it failed.
+
 ## [0.16.3] - 2026-11-16
 
 ### Fixed

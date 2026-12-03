@@ -13,6 +13,7 @@ import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
+import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.spec.BaselineProvider;
 import org.mavai.punit.api.spec.Configuration;
 import org.mavai.punit.api.spec.CriterionSampleCounts;
@@ -22,6 +23,7 @@ import org.mavai.punit.api.spec.ExceptionPolicy;
 import org.mavai.punit.api.spec.TerminationReason;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.FailureExemplar;
+import org.mavai.punit.api.spec.JudgeStop;
 import org.mavai.punit.api.spec.SampleClassification;
 import org.mavai.punit.api.spec.SampleExecutor;
 import org.mavai.punit.api.spec.SampleObserver;
@@ -73,6 +75,10 @@ public final class Engine {
         this.baselineProvider = Objects.requireNonNull(baselineProvider, "baselineProvider");
     }
 
+    /**
+     * Runs the spec. When a judge's defect stops the run, the spec is
+     * told what the run had sampled, and the defect is then rethrown.
+     */
     public EngineResult run(Spec spec) {
         Objects.requireNonNull(spec, "spec");
         return spec.dispatch(new Spec.Dispatcher<EngineResult>() {
@@ -149,13 +155,19 @@ public final class Engine {
                 effectiveSamples);
 
         long t0 = System.nanoTime();
-        executor.runSamples(
-                serviceContract,
-                cfg.inputs(),
-                effectiveSamples,
-                cycleStart,
-                agg,
-                tracker::shouldStopBeforeNextSample);
+        try {
+            executor.runSamples(
+                    serviceContract,
+                    cfg.inputs(),
+                    effectiveSamples,
+                    cycleStart,
+                    agg,
+                    tracker::shouldStopBeforeNextSample);
+        } catch (JudgeDefectException defect) {
+            SampleSummary<OT> soFar = agg.toSummary(Duration.ofNanos(System.nanoTime() - t0));
+            agg.stop().ifPresent(stop -> spec.stopped(soFar, stop));
+            throw defect;
+        }
         Duration elapsed = Duration.ofNanos(System.nanoTime() - t0);
         return agg.toSummary(elapsed);
     }
@@ -206,6 +218,7 @@ public final class Engine {
         private int retainedFailures = 0;
         private long tokensConsumed = 0L;
         private int failuresDropped = 0;
+        private JudgeStop stop;
 
         Aggregator(ServiceContract<?, IT, OT> serviceContract,
                    List<IT> inputs,
@@ -273,7 +286,8 @@ public final class Engine {
             // A judge that broke is a defect of the instrument. It ends
             // the run under every policy and is never counted as a
             // failure of the service.
-            if (throwable instanceof org.mavai.punit.api.judge.JudgeDefectException defect) {
+            if (throwable instanceof JudgeDefectException defect) {
+                defect.criterion().ifPresent(criterion -> recordStop(index, defect, criterion));
                 throw defect;
             }
             if (exceptionPolicy == ExceptionPolicy.ABORT_TEST) {
@@ -290,6 +304,26 @@ public final class Engine {
                     0L,
                     elapsed);
             record(index, synthetic, classify(synthetic));
+        }
+
+        /**
+         * The sample the run stopped on is undecided for the criterion
+         * its judge was asked for, and is counted nowhere else: its
+         * other criteria were not all evaluated.
+         */
+        private void recordStop(int index, JudgeDefectException defect, String criterion) {
+            for (var declared : serviceContract.criteria().asList()) {
+                criterionCounts.computeIfAbsent(declared.id(), k -> new MutableCriterionCounts());
+            }
+            criterionCounts.computeIfAbsent(criterion, k -> new MutableCriterionCounts())
+                    .undecided++;
+            stop = new JudgeStop(defect.judge(), criterion, index, cycleIndexFor(index),
+                    defect.getMessage());
+        }
+
+        /** The judge's defect that stopped the run, when one did. */
+        Optional<JudgeStop> stop() {
+            return Optional.ofNullable(stop);
         }
 
         private SampleClassification classify(ServiceContractOutcome<?, OT> outcome) {

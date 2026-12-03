@@ -100,7 +100,12 @@ public enum TerminationReason {
     // === Configuration ===
 
     /** The configuration was refused before any sample ran (Statistical Companion §5.7.1). */
-    CONFIGURATION_REFUSED("Configuration refused before any sample ran");
+    CONFIGURATION_REFUSED("Configuration refused before any sample ran"),
+
+    // === Instruments ===
+
+    /** A judge could not be used as configured; the run has no verdict. */
+    JUDGE_DEFECT("Stopped on a judge that could not be used as configured");
 
     private final String description;
 

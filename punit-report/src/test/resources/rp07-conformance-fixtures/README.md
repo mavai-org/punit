@@ -8,12 +8,13 @@ reproduces the per-case inputs through its own pipeline, serialises
 the resulting verdict via its own RP07 emitter, and asserts the
 result is semantically equivalent to the case's `expected.xml`.
 
-The schema these documents conform to is verdict-1.11 (the copies
+The schema these documents conform to is verdict-1.12 (the copies
 here were moved from verdict-1.0 when punit adopted methodology
 1.5.0, to 1.8 with methodology 1.6.0, to 1.10 with methodology
-1.7.1, and to 1.11, whose criterion mode they need not state, every
-criterion here being inferential; each move only relabels them: the
-root carries `version="1.11"`
+1.7.1, to 1.11, whose criterion mode they need not state, every
+criterion here being inferential, and to 1.12, whose judge content
+they do not carry, no criterion here naming a judge; each move only
+relabels them: the root carries `version="1.12"`
 and `methodology-version`, the statistics element no
 longer carries the normal-approximation `test-statistic` and
 `p-value`, which decide nothing under the exact rules, and

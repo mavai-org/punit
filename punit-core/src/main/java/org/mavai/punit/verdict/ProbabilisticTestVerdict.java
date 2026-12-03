@@ -75,6 +75,15 @@ public record ProbabilisticTestVerdict(
     }
 
     /**
+     * Whether the run stopped on a judge that could not be used as
+     * configured. Such a record has no verdict: {@link #punitVerdict()}
+     * reads INCONCLUSIVE only because the type has no fourth value.
+     */
+    public boolean stoppedOnJudgeDefect() {
+        return termination.reason() == TerminationReason.JUDGE_DEFECT;
+    }
+
+    /**
      * Constructor for the shape that predates the decision behind the
      * verdict; defaults it to {@link TestDecision#NONE}.
      */

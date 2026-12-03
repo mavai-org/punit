@@ -9,6 +9,7 @@ import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeDefectException;
 
 /**
  * A criterion whose postconditions evaluate directly against the
@@ -188,7 +189,14 @@ final class DirectCriterion<O> implements Criterion<O> {
                     if (!judged.appliesTo(trial)) {
                         yield List.of();
                     }
-                    yield List.of(definitelyFailed ? judged.skipped() : judged.ask(trial, value));
+                    if (definitelyFailed) {
+                        yield List.of(judged.skipped());
+                    }
+                    try {
+                        yield List.of(judged.ask(trial, value));
+                    } catch (JudgeDefectException defect) {
+                        throw defect.inCriterion(id);
+                    }
                 }
             };
             results.addAll(pResults);

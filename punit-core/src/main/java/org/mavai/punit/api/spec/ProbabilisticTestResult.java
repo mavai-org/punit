@@ -77,7 +77,28 @@ public record ProbabilisticTestResult(
         PerCriterionEvaluation perCriterionEvaluation,
         Optional<PostconditionStandings> postconditionStandings,
         Optional<VerdictComposition> composition,
-        List<ConfigurationRefusal> refusals) implements EngineResult {
+        List<ConfigurationRefusal> refusals,
+        Judging judging) implements EngineResult {
+
+    /** A result of a run with no judge. */
+    public ProbabilisticTestResult(
+            Verdict verdict,
+            FactorBundle factors,
+            List<EvaluatedCriterion> criterionResults,
+            TestIntent intent,
+            List<String> warnings,
+            CovariateAlignment covariates,
+            Optional<String> contractRef,
+            Map<String, FailureCount> failuresByPostcondition,
+            EngineRunSummary engineSummary,
+            PerCriterionEvaluation perCriterionEvaluation,
+            Optional<PostconditionStandings> postconditionStandings,
+            Optional<VerdictComposition> composition,
+            List<ConfigurationRefusal> refusals) {
+        this(verdict, factors, criterionResults, intent, warnings, covariates, contractRef,
+                failuresByPostcondition, engineSummary, perCriterionEvaluation,
+                postconditionStandings, composition, refusals, Judging.none());
+    }
 
     /**
      * Constructor without the verdict composition and refusals; defaults
@@ -134,6 +155,7 @@ public record ProbabilisticTestResult(
         Objects.requireNonNull(postconditionStandings, "postconditionStandings");
         Objects.requireNonNull(composition, "composition");
         Objects.requireNonNull(refusals, "refusals");
+        Objects.requireNonNull(judging, "judging");
         criterionResults = List.copyOf(criterionResults);
         warnings = List.copyOf(warnings);
         failuresByPostcondition = Map.copyOf(failuresByPostcondition);
@@ -170,6 +192,49 @@ public record ProbabilisticTestResult(
         return !refusals.isEmpty();
     }
 
+    /**
+     * The result of a run a judge's defect stopped: what the run had
+     * counted when it stopped, and no verdict. Its verdict reads
+     * INCONCLUSIVE only because the type has no fourth value; no rule
+     * was applied, and every criterion row is undecided.
+     *
+     * @param counts each criterion's counts so far, the sample the run
+     *     stopped on undecided for the criterion its judge was asked for
+     * @param criterionResults what each registered criterion states of
+     *     a run it never decided
+     * @param judging what the judges did, with the stop
+     */
+    public static ProbabilisticTestResult stopped(
+            FactorBundle factors,
+            TestIntent intent,
+            Optional<String> contractRef,
+            EngineRunSummary engineSummary,
+            List<CriterionSampleCounts> counts,
+            List<EvaluatedCriterion> criterionResults,
+            PostconditionStandings standings,
+            Judging judging) {
+        if (judging.stop().isEmpty()) {
+            throw new IllegalArgumentException("a stopped result needs the stop");
+        }
+        List<PerCriterionVerdict> rows = counts.stream()
+                .map(c -> new PerCriterionVerdict(
+                        c.criterionId(), Verdict.INCONCLUSIVE, c, Double.NaN, Double.NaN))
+                .toList();
+        return new ProbabilisticTestResult(
+                Verdict.INCONCLUSIVE, factors, criterionResults, intent, List.of(),
+                CovariateAlignment.compute(
+                        org.mavai.punit.api.covariate.CovariateProfile.empty(),
+                        org.mavai.punit.api.covariate.CovariateProfile.empty()),
+                contractRef, Map.of(), engineSummary,
+                new PerCriterionEvaluation(rows, Verdict.INCONCLUSIVE),
+                Optional.of(standings), Optional.empty(), List.of(), judging);
+    }
+
+    /** Whether a judge's defect stopped the run. */
+    public boolean stopped() {
+        return judging.stop().isPresent();
+    }
+
     /** The configuration errors, once each, in the fixed reporting order. */
     public List<org.mavai.punit.statistics.ConfigurationError> configurationErrors() {
         return org.mavai.punit.statistics.ConfigurationError.ordered(
@@ -188,7 +253,7 @@ public record ProbabilisticTestResult(
                 verdict, factors, criterionResults, intent, warnings,
                 covariates, contractRef, failuresByPostcondition,
                 engineSummary, perCriterionEvaluation, postconditionStandings,
-                composition, refusals);
+                composition, refusals, judging);
     }
 
     /**
@@ -210,6 +275,6 @@ public record ProbabilisticTestResult(
                 verdict, factors, criterionResults, intent, warnings,
                 covariates, wrapped, failuresByPostcondition,
                 engineSummary, perCriterionEvaluation, postconditionStandings,
-                composition, refusals);
+                composition, refusals, judging);
     }
 }

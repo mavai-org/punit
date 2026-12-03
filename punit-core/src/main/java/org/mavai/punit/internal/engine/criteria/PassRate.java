@@ -541,6 +541,7 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         }
         decision.put(VERDICT_UNDECIDED_AS_FAILS_KEY, asFails.verdict().name());
         decision.put(VERDICT_UNDECIDED_AS_PASSES_KEY, asPasses.verdict().name());
+        decision.put(SAME_BAR_BOTH_WAYS_KEY, sameBar(asFails, asPasses));
         String counted = baselineUndecided > 0
                 ? undecided + " undecided here and " + baselineUndecided + " in the baseline"
                 : undecided + " undecided";
@@ -555,6 +556,24 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
                         "%s: INCONCLUSIVE, decided by judge failures (%s: %s with them counted "
                                 + "as fails, %s with them counted as passes)",
                         asFails.id(), counted, asFails.verdict(), asPasses.verdict()));
+    }
+
+    /**
+     * Whether the two decisions were held to the same threshold and the
+     * same required count. Against a baseline with undecided trials of
+     * its own they need not be.
+     */
+    private static boolean sameBar(Judged asFails, Judged asPasses) {
+        if (Double.compare(asFails.threshold(), asPasses.threshold()) != 0) {
+            return false;
+        }
+        for (String requiredCount : List.of("cutoff", "kMin", "requiredPass")) {
+            if (!Objects.equals(asFails.decision().get(requiredCount),
+                    asPasses.decision().get(requiredCount))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Optional<PassRateStatistics> baselineFor(
@@ -853,6 +872,19 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         }
     }
 
+    /** A stopped run decides nothing; a zero-failures criterion is still observational. */
+    @Override
+    public Optional<CriterionResult> stoppedRecord(Map<String, CriterionPosture> postures) {
+        Map<String, Object> decisions = new LinkedHashMap<>();
+        postures.forEach((id, posture) -> {
+            if (kindOf(posture) == Kind.ZERO_FAILURES) {
+                decisions.put(id, Map.of(CRITERION_MODE_KEY, OBSERVATIONAL));
+            }
+        });
+        return Optional.of(inconclusive("the run stopped before the criterion was decided",
+                Map.of("decisionsByCriterion", decisions)));
+    }
+
     private CriterionResult inconclusive(String reason, Map<String, Object> detail) {
         return new CriterionResult(NAME, Verdict.INCONCLUSIVE, reason, detail);
     }
@@ -861,8 +893,26 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
     private static final String UNDECIDED_KEY = "undecided";
     private static final String VERDICT_UNDECIDED_AS_FAILS_KEY = "verdictUndecidedAsFails";
     private static final String VERDICT_UNDECIDED_AS_PASSES_KEY = "verdictUndecidedAsPasses";
-    private static final String INCONCLUSIVE_CAUSE_KEY = "inconclusiveCause";
-    private static final String DECIDED_BY_JUDGE_FAILURES = "decided-by-judge-failures";
+
+    /**
+     * Key of a decision's cause of INCONCLUSIVE, stated only with the
+     * value {@link #DECIDED_BY_JUDGE_FAILURES}.
+     */
+    public static final String INCONCLUSIVE_CAUSE_KEY = "inconclusiveCause";
+
+    /**
+     * The {@link #INCONCLUSIVE_CAUSE_KEY} value of a criterion whose
+     * rule gave different results with the undecided trials counted as
+     * fails and as passes.
+     */
+    public static final String DECIDED_BY_JUDGE_FAILURES = "decided-by-judge-failures";
+
+    /**
+     * Key of a decision's statement, on a criterion decided both ways,
+     * of whether both decisions were held to the same threshold and
+     * required count.
+     */
+    public static final String SAME_BAR_BOTH_WAYS_KEY = "sameBarBothWays";
 
     private record Judged(
             String id, Verdict verdict, double threshold,

@@ -405,8 +405,10 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             Outcome<Judgement> answer;
             try {
                 answer = judge.judge(request, trial.trackerFor(judge));
+            } catch (JudgeDefectException stated) {
+                throw stated;
             } catch (RuntimeException e) {
-                throw new JudgeDefectException(judge.name(), "threw while judging", e);
+                throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
             }
             if (answer == null) {
                 throw new JudgeDefectException(judge.name(), "returned no outcome", null);

@@ -42,6 +42,7 @@ import org.mavai.punit.api.spec.MeasuredBaseline;
 import org.mavai.punit.api.spec.NormativeJudgement;
 import org.mavai.punit.api.spec.PerCriterionEvaluation;
 import org.mavai.punit.api.spec.PercentileLatency;
+import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.spec.ProbabilisticTest;
 import org.mavai.punit.api.spec.ProbabilisticTestResult;
 import org.mavai.punit.api.spec.Scorer;
@@ -383,6 +384,20 @@ public final class PUnit {
     private static EngineResult drive(Spec spec) {
         BaselineProvider provider = profileBoundProvider(spec);
         return new Engine(provider).run(spec);
+    }
+
+    /**
+     * Drives a test. A run a judge's defect stops is recorded as it
+     * stood — its verdict record written with the reason it stopped and
+     * no verdict — before the defect surfaces to the caller.
+     */
+    private static EngineResult driveTest(ProbabilisticTest spec, String serviceContractId) {
+        try {
+            return drive(spec);
+        } catch (JudgeDefectException defect) {
+            spec.stoppedResult().ifPresent(stopped -> emitVerdict(stopped, serviceContractId));
+            throw defect;
+        }
     }
 
     /**
@@ -1317,7 +1332,7 @@ public final class PUnit {
             }
 
             List<String> warnings = preflightFeasibility(serviceContract, provider);
-            EngineResult result = drive(spec);
+            EngineResult result = driveTest(spec, serviceContractId);
             if (!(result instanceof ProbabilisticTestResult typed)) {
                 throw new IllegalStateException(
                         "Engine produced unexpected result type: " + result.getClass().getName());
@@ -1543,7 +1558,7 @@ public final class PUnit {
             }
 
             List<String> warnings = preflightFeasibility(ctx);
-            EngineResult result = drive(spec);
+            EngineResult result = driveTest(spec, ctx.serviceContractId);
             if (!(result instanceof ProbabilisticTestResult typed)) {
                 throw new IllegalStateException(
                         "Engine produced unexpected result type: " + result.getClass().getName());

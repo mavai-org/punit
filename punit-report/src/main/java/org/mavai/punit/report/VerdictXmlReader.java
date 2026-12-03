@@ -13,6 +13,7 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.mavai.punit.api.TestIntent;
+import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.TerminationReason;
 import org.mavai.punit.api.ServiceContractAttributes;
@@ -35,10 +36,13 @@ import org.w3c.dom.NodeList;
  * to the punit verdict model. PUnit-specific fields not present in the verdict-XML standard
  * (pacing, environment, expiration, correlation ID) receive default values.
  *
- * <p>Records punit writes are verdict-1.11; 1.10 and 1.8 records read
- * unchanged, each revision being additive over the one before (1.10 names
- * the two SMOKE decision rules; 1.11 states a criterion's mode, a row
- * without one being inferential). A 1.7 record still reads: it
+ * <p>Records punit writes are verdict-1.12; 1.11, 1.10 and 1.8 records
+ * read unchanged, each revision being additive over the one before (1.10
+ * names the two SMOKE decision rules; 1.11 states a criterion's mode, a
+ * row without one being inferential; 1.12 states a criterion's undecided
+ * trials and what its judges did, and records a run stopped on a judge
+ * defect). The token rows, a judge's retries, an error's status and a
+ * budget's owner are not read: the verdict model does not carry them. A 1.7 record still reads: it
  * states no dimension mode, so both dimensions read as enforced, which
  * is what every 1.7 punit record was; its {@code STRICT_FAIL} reads as
  * {@code FAIL}.
@@ -172,7 +176,9 @@ public final class VerdictXmlReader {
                         Boolean.parseBoolean(rowEl.getAttribute("optional")),
                         Integer.parseInt(rowEl.getAttribute("passed")),
                         Integer.parseInt(rowEl.getAttribute("failed")),
-                        Integer.parseInt(rowEl.getAttribute("skipped"))));
+                        Integer.parseInt(rowEl.getAttribute("skipped")),
+                        optionalInt(rowEl, "cannot-judge").orElse(0),
+                        optionalInt(rowEl, "judge-undelivered").orElse(0)));
             }
             criteria.add(new org.mavai.punit.api.spec.PostconditionStandings.CriterionStandings(
                     criterionEl.getAttribute("name"),
@@ -199,10 +205,15 @@ public final class VerdictXmlReader {
             int pass = Integer.parseInt(r.getAttribute("pass"));
             int fail = Integer.parseInt(r.getAttribute("fail"));
             int inc = Integer.parseInt(r.getAttribute("inconclusive"));
+            int undecided = optionalInt(r, "undecided").orElse(0);
+            boolean decidedByJudgeFailures =
+                    "decided-by-judge-failures".equals(r.getAttribute("cause"));
+            List<JudgeActivity> judges = readJudges(r);
             if (org.mavai.punit.verdict.CriterionMode.OBSERVATIONAL.label()
                     .equals(r.getAttribute("mode"))) {
                 criteria.add(org.mavai.punit.verdict.CriterionRow.observational(
-                        r.getAttribute("id"), v, pass, fail, inc));
+                        r.getAttribute("id"), v, pass, fail, inc)
+                        .judged(undecided, decidedByJudgeFailures, judges));
                 continue;
             }
             double observed = optionalAttribute(r, "observed-rate")
@@ -215,7 +226,8 @@ public final class VerdictXmlReader {
                     // Read as stated, never derived from the threshold.
                     optionalAttribute(r, "required-pass")
                             .map(c -> java.util.OptionalInt.of(Integer.parseInt(c)))
-                            .orElse(java.util.OptionalInt.empty())));
+                            .orElse(java.util.OptionalInt.empty()))
+                    .judged(undecided, decidedByJudgeFailures, judges));
         }
         org.mavai.punit.api.spec.Verdict composite = compositeEl
                 .map(e -> org.mavai.punit.api.spec.Verdict.valueOf(e.getAttribute("value")))
@@ -234,6 +246,50 @@ public final class VerdictXmlReader {
                 .orElse(org.mavai.punit.api.spec.EnforcementMode.ENFORCED);
         return Optional.of(new org.mavai.punit.verdict.PerCriterionStructure(
                 criteria, composite, mode));
+    }
+
+    /** What each judge a criterion row names did. */
+    private List<JudgeActivity> readJudges(Element criterionEl) {
+        List<JudgeActivity> judges = new java.util.ArrayList<>();
+        NodeList judgeNodes = criterionEl.getElementsByTagNameNS(VerdictXmlWriter.NAMESPACE, "judge");
+        for (int i = 0; i < judgeNodes.getLength(); i++) {
+            Element j = (Element) judgeNodes.item(i);
+            Map<String, Integer> byCause = new java.util.TreeMap<>();
+            List<JudgeActivity.Error> errors = new java.util.ArrayList<>();
+            List<JudgeActivity.FailedTrial> failedTrials = new java.util.ArrayList<>();
+            NodeList children = j.getChildNodes();
+            for (int c = 0; c < children.getLength(); c++) {
+                if (!(children.item(c) instanceof Element child)) {
+                    continue;
+                }
+                switch (child.getLocalName()) {
+                    case "undelivered" -> byCause.put(child.getAttribute("cause"),
+                            Integer.parseInt(child.getAttribute("count")));
+                    case "error" -> errors.add(new JudgeActivity.Error(
+                            Integer.parseInt(child.getAttribute("trial")),
+                            child.getAttribute("message")));
+                    case "failed-trial" -> failedTrials.add(new JudgeActivity.FailedTrial(
+                            Integer.parseInt(child.getAttribute("trial")),
+                            optionalInt(child, "input-index").orElse(0),
+                            firstElement(child, "reasoning").getTextContent()));
+                    default -> { }
+                }
+            }
+            judges.add(new JudgeActivity(
+                    j.getAttribute("name"),
+                    j.getAttribute("fingerprint"),
+                    Integer.parseInt(j.getAttribute("passed")),
+                    Integer.parseInt(j.getAttribute("failed")),
+                    Integer.parseInt(j.getAttribute("cannot-judge")),
+                    Integer.parseInt(j.getAttribute("undelivered")),
+                    Integer.parseInt(j.getAttribute("skipped")),
+                    byCause,
+                    errors,
+                    optionalInt(j, "errors-elided").orElse(0),
+                    failedTrials,
+                    optionalInt(j, "failed-elided").orElse(0)));
+        }
+        return judges;
     }
 
     private static org.mavai.punit.api.spec.EnforcementMode enforcementMode(String label) {
@@ -510,6 +566,7 @@ public final class VerdictXmlReader {
             case "TIME_BUDGET_EXHAUSTED" -> TerminationReason.METHOD_TIME_BUDGET_EXHAUSTED;
             case "TOKEN_BUDGET_EXHAUSTED" -> TerminationReason.METHOD_TOKEN_BUDGET_EXHAUSTED;
             case "CONFIGURATION_REFUSED" -> TerminationReason.CONFIGURATION_REFUSED;
+            case "JUDGE_DEFECT" -> TerminationReason.JUDGE_DEFECT;
             default -> TerminationReason.COMPLETED;
         };
         return new Termination(mapped, detail);

@@ -126,6 +126,7 @@ public class ProbabilisticTestVerdictBuilder {
     // Optional. Populated by VerdictAdapter from
     // ProbabilisticTestResult.perCriterionEvaluation() on every normal
     // run; empty for apply-level-failure paths.
+    private String stoppedJudge;
     private Optional<PerCriterionStructure> perCriterion = Optional.empty();
     private Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings =
             Optional.empty();
@@ -299,6 +300,17 @@ public class ProbabilisticTestVerdictBuilder {
         this.terminationReason = reason != null ? reason : TerminationReason.COMPLETED;
         this.terminationDetails = details;
         return this;
+    }
+
+    /**
+     * The run stopped on a judge that could not be used as configured.
+     *
+     * @param judge the judge
+     * @param detail what stopped the run, naming the judge
+     */
+    public ProbabilisticTestVerdictBuilder judgeDefect(String judge, String detail) {
+        this.stoppedJudge = java.util.Objects.requireNonNull(judge, "judge");
+        return termination(TerminationReason.JUDGE_DEFECT, detail);
     }
 
     public ProbabilisticTestVerdictBuilder junitPassed(boolean junitPassed) {
@@ -699,6 +711,9 @@ public class ProbabilisticTestVerdictBuilder {
     }
 
     private PUnitVerdict derivePUnitVerdict(CovariateStatus covariates) {
+        if (terminationReason == TerminationReason.JUDGE_DEFECT) {
+            return PUnitVerdict.INCONCLUSIVE;
+        }
         if (!covariates.aligned()) {
             return PUnitVerdict.INCONCLUSIVE;
         }
@@ -718,6 +733,9 @@ public class ProbabilisticTestVerdictBuilder {
             return "configuration refused: " + decision.configurationErrors().stream()
                     .map(Enum::name)
                     .collect(java.util.stream.Collectors.joining(" "));
+        }
+        if (terminationReason == TerminationReason.JUDGE_DEFECT) {
+            return "stopped on a judge defect: " + stoppedJudge;
         }
         return deriveVerdictReason(punitVerdict, covariates) + advisoryNote();
     }

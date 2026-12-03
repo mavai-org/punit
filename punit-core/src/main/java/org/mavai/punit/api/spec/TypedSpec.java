@@ -81,4 +81,14 @@ public interface TypedSpec<FT, IT, OT> {
     default Optional<EngineResult> refusal(BaselineProvider provider, int plannedSamples) {
         return Optional.empty();
     }
+
+    /**
+     * Told once when a judge's defect ends the sampling, before the
+     * defect surfaces. By default a stopped run records nothing.
+     *
+     * @param soFar the samples the run had completed
+     * @param stop the defect, the judge and the sample it stopped on
+     */
+    default void stopped(SampleSummary<OT> soFar, JudgeStop stop) {
+    }
 }

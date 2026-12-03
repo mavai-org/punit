@@ -129,6 +129,14 @@ public final class ProbabilisticTest implements Spec {
      */
     public AssertionEnforcement enforcement() { return internal.enforcement; }
 
+    /**
+     * The record of this test's run as it stood when a judge's defect
+     * stopped it; empty when no run of it was stopped.
+     */
+    public Optional<ProbabilisticTestResult> stoppedResult() {
+        return Optional.ofNullable(internal.stoppedResult);
+    }
+
     @Override
     public <R> R dispatch(Dispatcher<R> dispatcher) {
         return doDispatch(internal, dispatcher);
@@ -150,6 +158,7 @@ public final class ProbabilisticTest implements Spec {
         private final AssertionEnforcement enforcement;
 
         private SampleSummary<OT> summary;
+        private ProbabilisticTestResult stoppedResult;   // null: the run was not stopped
 
         private Internal(Builder<FT, IT, OT> b, AssertionEnforcement enforcement) {
             this.sampling = b.sampling;
@@ -298,7 +307,55 @@ public final class ProbabilisticTest implements Spec {
                     perCriterionEvaluation,
                     Optional.of(PostconditionStandings.from(s, contract.effectiveCriteria())),
                     composition,
-                    List.of());
+                    List.of(),
+                    Judging.of(s, contract.effectiveCriteria()));
+        }
+
+        /**
+         * A run a judge's defect stopped is recorded as it stood: every
+         * criterion's counts, what its judges did and why it stopped.
+         * Nothing is decided.
+         */
+        @Override
+        public void stopped(SampleSummary<OT> soFar, JudgeStop stop) {
+            org.mavai.punit.api.ServiceContract<FT, IT, OT> contract =
+                    sampling.serviceContractFactory().apply(factors);
+            java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> postures =
+                    new java.util.LinkedHashMap<>();
+            for (org.mavai.punit.api.criterion.Criterion<OT> c : contract.effectiveCriteria()) {
+                postures.put(c.id(), c.posture());
+            }
+            List<EvaluatedCriterion> evaluated = new ArrayList<>();
+            for (Registered<OT> entry : registered) {
+                entry.criterion().stoppedRecord(postures).ifPresent(
+                        result -> evaluated.add(new EvaluatedCriterion(result, entry.role())));
+            }
+            List<CriterionSampleCounts> functionalCounts = soFar.criterionSampleCounts().stream()
+                    .filter(c -> !postures.containsKey(c.criterionId())
+                            || !postures.get(c.criterionId()).isLatency())
+                    .toList();
+            EngineRunSummary engineSummary = new EngineRunSummary(
+                    sampling.samples(),
+                    soFar.total() + 1,
+                    soFar.successes(),
+                    soFar.failures(),
+                    soFar.elapsed().toMillis(),
+                    soFar.tokensConsumed(),
+                    soFar.failuresDropped(),
+                    soFar.latencyResult(),
+                    TerminationReason.JUDGE_DEFECT,
+                    org.mavai.punit.statistics.StatisticalDefaults.DEFAULT_CONFIDENCE,
+                    Optional.empty(),
+                    soFar.passingLatencyResult());
+            stoppedResult = ProbabilisticTestResult.stopped(
+                    FactorBundle.of(factors), intent,
+                    postures.values().stream()
+                            .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                            .flatMap(Optional::stream)
+                            .findFirst(),
+                    engineSummary, functionalCounts, evaluated,
+                    PostconditionStandings.from(soFar, contract.effectiveCriteria()),
+                    Judging.of(soFar, contract.effectiveCriteria()).stoppedBy(stop));
         }
 
         /**
