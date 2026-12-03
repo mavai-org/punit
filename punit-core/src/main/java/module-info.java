@@ -22,6 +22,7 @@ module org.mavai.punit.core {
     // ── Public API surface ────────────────────────────────────
     exports org.mavai.punit.api;
     exports org.mavai.punit.api.criterion;
+    exports org.mavai.punit.api.judge;
     exports org.mavai.punit.api.spec;
     exports org.mavai.punit.api.covariate;
     exports org.mavai.punit.runtime;
