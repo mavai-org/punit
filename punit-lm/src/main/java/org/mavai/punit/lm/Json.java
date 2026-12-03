@@ -1,22 +1,31 @@
 package org.mavai.punit.lm;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * The module's one JSON seam: tree conversion, request serialisation,
- * response parsing, and the response-schema identity fingerprint.
+ * response parsing, and the identity fingerprint of a schema or a
+ * configuration.
  */
 public final class Json {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final ObjectMapper CANONICAL = new ObjectMapper()
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+    private static final ObjectReader WHOLE = new ObjectMapper()
+            .reader(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private Json() {}
 
@@ -44,6 +53,32 @@ public final class Json {
                     + "JSON (the " + providerName + " shape requires it): "
                     + error.getOriginalMessage());
         }
+    }
+
+    /**
+     * A text as a tree when it is one complete JSON value, or empty:
+     * for answers whose being JSON at all is the question.
+     */
+    static Optional<JsonNode> parsed(String text) {
+        try {
+            return Optional.ofNullable(WHOLE.readTree(text));
+        } catch (JsonProcessingException notJson) {
+            return Optional.empty();
+        }
+    }
+
+    /** A JSON object's text as an ordered mapping. */
+    static Map<String, Object> object(String json) {
+        try {
+            return MAPPER.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {});
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("not a JSON object: " + error.getMessage(), error);
+        }
+    }
+
+    /** A text as a JSON string, quotes included. */
+    static String quoted(String text) {
+        return write(MAPPER.getNodeFactory().textNode(text));
     }
 
     /**

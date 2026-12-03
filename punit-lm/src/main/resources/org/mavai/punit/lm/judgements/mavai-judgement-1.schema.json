@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mavai.org/schema/mavai-judgement-1.schema.json",
+  "title": "mavai-judgement/1",
+  "description": "The answer of a judge: a service of type language-model-judge (mavai-services/1). A reader imposes this schema through the provider's structured-output mechanism. reasoning is generated first and kept in the trial record; verdict is the only field the reader acts on.",
+  "type": "object",
+  "required": ["reasoning", "verdict"],
+  "additionalProperties": false,
+  "properties": {
+    "reasoning": {
+      "type": "string",
+      "description": "Why the judge decides as it does, written before the verdict."
+    },
+    "verdict": {
+      "enum": ["pass", "fail", "cannot-judge"],
+      "description": "pass: the response has the property the judge was asked about. fail: it does not. cannot-judge: the material does not allow a decision; the trial is then undecided and is never counted as a failure of the service."
+    }
+  }
+}
