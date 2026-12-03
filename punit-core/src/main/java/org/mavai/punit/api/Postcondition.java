@@ -273,21 +273,24 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
 
         /** Checks the value against the trial's input. */
         public PostconditionResult check(Object input, T value) {
-            boolean holds;
+            Outcome<?> outcome;
             try {
-                holds = check.holds(input, value);
+                outcome = check.check(input, value);
             } catch (RuntimeException e) {
                 String reason = e.getMessage() != null
                         ? e.getMessage()
                         : e.getClass().getSimpleName();
                 return PostconditionResult.failed(description, reason, required);
             }
-            return holds
-                    ? PostconditionResult.passed(description, required)
-                    : PostconditionResult.failed(description,
-                            "postcondition '" + description + "' returned false for value: "
-                                    + value,
-                            required);
+            return switch (outcome) {
+                case Outcome.Ok<?> ignored -> PostconditionResult.passed(description, required);
+                case Outcome.Fail<?> fail -> check.statesReason()
+                        ? PostconditionResult.failed(description, fail, required)
+                        : PostconditionResult.failed(description,
+                                "postcondition '" + description + "' returned false for value: "
+                                        + value,
+                                required);
+            };
         }
 
         @Override

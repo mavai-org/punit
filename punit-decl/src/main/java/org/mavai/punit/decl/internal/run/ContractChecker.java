@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicReference;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
@@ -59,7 +58,7 @@ public final class ContractChecker {
         BindingsRegistry registry = registry(bindingsClassName, facts);
         StockViews views = new StockViews(declaration, registry);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, new AtomicReference<>(), Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry);
         compiler.validateEagerly();
         compiler.compile();
 

@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -19,6 +18,7 @@ import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.ThresholdOrigin;
+import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.criterion.CriterionDecl;
 import org.mavai.punit.api.criterion.Decl;
@@ -52,18 +52,15 @@ final class CriteriaCompiler {
 
     private final ContractDeclaration declaration;
     private final StockViews views;
-    private final AtomicReference<Object> currentInput;
     private final Map<String, Double> tolerateOverrides;
     private final Double power;
     private final BindingsRegistry registry;
     private final Map<Object, List<FormDeclaration>> expectations = new IdentityHashMap<>();
 
     CriteriaCompiler(ContractDeclaration declaration, StockViews views,
-            AtomicReference<Object> currentInput,
             Map<String, Double> tolerateOverrides, Double power, BindingsRegistry registry) {
         this.declaration = declaration;
         this.views = views;
-        this.currentInput = currentInput;
         this.tolerateOverrides = tolerateOverrides;
         this.power = power;
         this.registry = registry;
@@ -156,10 +153,10 @@ final class CriteriaCompiler {
                     String name = "input " + index + ": " + check.name();
                     // Identity, not equality: inputs with equal values are
                     // never conflated — the dispatched object IS the list's.
-                    decl = decl.satisfies(name, response ->
-                            inputValue == currentInput.get()
-                                    ? check.evaluate((String) response)
-                                    : Outcome.ok());
+                    decl = decl.where(name, InputCheck.<String>satisfying((input, response) ->
+                            inputValue == input
+                                    ? check.evaluate(response)
+                                    : Outcome.ok()));
                     if (form.optional()) {
                         decl = decl.optional();
                     }

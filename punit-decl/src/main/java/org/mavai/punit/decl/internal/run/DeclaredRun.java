@@ -2,7 +2,6 @@ package org.mavai.punit.decl.internal.run;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.NoFactors;
 import org.mavai.punit.api.Sampling;
@@ -174,9 +173,8 @@ public final class DeclaredRun implements Declared {
         }
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
 
@@ -189,7 +187,7 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
+                                declaration, criteria,
                                 services, covariateFeed, configuration, inputs, true))
                         .inputs(inputs)
                         .samples(perConfig)
@@ -266,9 +264,8 @@ public final class DeclaredRun implements Declared {
 
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
 
@@ -285,7 +282,7 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
+                                declaration, criteria,
                                 services, covariateFeed, configuration, inputs, false))
                         .inputs(inputs)
                         .samples(perIteration)
@@ -380,7 +377,6 @@ public final class DeclaredRun implements Declared {
     private ServiceContract<Map<String, Object>, Object, String> exploreContract(
             ContractDeclaration declaration,
             Criteria<String> criteria,
-            AtomicReference<Object> currentInput,
             ServicesResolver services,
             Map<String, String> covariateFeed,
             Map<String, Object> configuration,
@@ -410,7 +406,6 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 return point.invoke(input, tracker::recordTokens);
             }
 
@@ -548,9 +543,8 @@ public final class DeclaredRun implements Declared {
         Map<String, String> covariates = new java.util.LinkedHashMap<>(configurationCovariates);
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, claims.tolerateByCriterion(), claims.power(),
+                declaration, views, claims.tolerateByCriterion(), claims.power(),
                 registry);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
@@ -562,7 +556,6 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 // A configured service keeps its token channel — the
                 // cost accounting listens through the sink; a bare code
                 // binding has no token notion.
