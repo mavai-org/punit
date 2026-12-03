@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContractOutcome;
 import org.mavai.punit.api.criterion.Criterion;
@@ -68,11 +69,26 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
      */
     public record Row(
             int inputIndex, String check, boolean optional,
-            int passed, int failed, int skipped) {
+            int passed, int failed, int skipped,
+            int cannotJudge, int undelivered) {
+
+        /** The row of a check that is not judged. */
+        public Row(int inputIndex, String check, boolean optional,
+                int passed, int failed, int skipped) {
+            this(inputIndex, check, optional, passed, failed, skipped, 0, 0);
+        }
+
+        /**
+         * Trials on which a judge was asked and reached no decision: it
+         * answered that it cannot judge, or delivered nothing usable.
+         */
+        public int undecided() {
+            return cannotJudge + undelivered;
+        }
 
         /** Trials this check was applicable to. */
         public int trials() {
-            return passed + failed + skipped;
+            return passed + failed + skipped + cannotJudge + undelivered;
         }
 
         /** The observed pass fraction over the check's applicable trials. */
@@ -110,7 +126,15 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                     MutableTally tally = rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required()));
-                    if (check.passed()) {
+                    JudgeFinding.Kind judged =
+                            check.judge().map(JudgeFinding::kind).orElse(null);
+                    if (judged == JudgeFinding.Kind.SKIPPED) {
+                        tally.skipped++;
+                    } else if (judged == JudgeFinding.Kind.CANNOT_JUDGE) {
+                        tally.cannotJudge++;
+                    } else if (judged == JudgeFinding.Kind.UNDELIVERED) {
+                        tally.undelivered++;
+                    } else if (check.passed()) {
                         tally.passed++;
                     } else {
                         tally.failed++;
@@ -137,7 +161,8 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
             List<Row> rows = new ArrayList<>();
             tallies.get(criterion.id()).forEach((key, tally) -> rows.add(new Row(
                     key.inputIndex(), key.check(), tally.optional,
-                    tally.passed, tally.failed, tally.skipped)));
+                    tally.passed, tally.failed, tally.skipped,
+                    tally.cannotJudge, tally.undelivered)));
             rows.sort(java.util.Comparator
                     .comparingInt(Row::inputIndex)
                     .thenComparing(Row::check));
@@ -175,6 +200,8 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
         int passed;
         int failed;
         int skipped;
+        int cannotJudge;
+        int undelivered;
 
         MutableTally(boolean optional) {
             this.optional = optional;

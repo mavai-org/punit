@@ -270,6 +270,12 @@ public final class Engine {
             if (throwable instanceof Error e) {
                 throw e;
             }
+            // A judge that broke is a defect of the instrument. It ends
+            // the run under every policy and is never counted as a
+            // failure of the service.
+            if (throwable instanceof org.mavai.punit.api.judge.JudgeDefectException defect) {
+                throw defect;
+            }
             if (exceptionPolicy == ExceptionPolicy.ABORT_TEST) {
                 if (throwable instanceof RuntimeException re) {
                     throw re;
