@@ -18,7 +18,9 @@ final class ParameterValidation {
     private static final Set<String> CONFIGURATION_KEYS = Set.of(
             "system-prompt", "provider", "capabilities", "model", "temperature",
             "top-p", "thinking", "prompt-caching", "response-schema", "max-tokens",
-            "deadline-ms");
+            "deadline-ms", "retry");
+
+    private static final List<String> RETRY_KEYS = List.of("attempts", "delay-ms");
 
     private static final List<String> THINKING_VALUES = List.of("adaptive", "none");
 
@@ -29,9 +31,18 @@ final class ParameterValidation {
     }
 
     static LanguageModelParameters validated(String serviceName, Map<String, Object> configuration) {
+        return validated("language-model", serviceName, configuration);
+    }
+
+    /**
+     * Validates a configuration that takes the language-model keys,
+     * naming the type that declared it in the unknown-key refusal.
+     */
+    static LanguageModelParameters validated(
+            String typeName, String serviceName, Map<String, Object> configuration) {
         for (String key : configuration.keySet()) {
             if (!CONFIGURATION_KEYS.contains(key)) {
-                throw fail(serviceName, "the language-model configuration has unknown key `"
+                throw fail(serviceName, "the " + typeName + " configuration has unknown key `"
                         + key + ":`");
             }
         }
@@ -48,6 +59,7 @@ final class ParameterValidation {
         Map<String, Object> responseSchema = responseSchema(serviceName, configuration);
         int maxTokens = maxTokens(serviceName, configuration);
         int deadlineMs = deadlineMs(serviceName, configuration);
+        LanguageModelParameters.Retry retry = retry(serviceName, configuration);
         if ("adaptive".equals(thinking)
                 && maxTokens <= LanguageModelParameters.THINKING_MIN_MAX_TOKENS) {
             throw fail(serviceName, "`max-tokens: " + maxTokens + "` is too small for "
@@ -58,11 +70,17 @@ final class ParameterValidation {
                     + "nothing. Raise the ceiling or set `thinking: none`.");
         }
         return new LanguageModelParameters(systemPrompt, providerName, capabilities, model,
-                temperature, topP, thinking, promptCaching, responseSchema, maxTokens, deadlineMs);
+                temperature, topP, thinking, promptCaching, responseSchema, maxTokens, deadlineMs,
+                retry);
     }
 
     private static String systemPrompt(String serviceName, Map<String, Object> configuration) {
         Object value = configuration.get("system-prompt");
+        if (value instanceof Map<?, ?>) {
+            throw fail(serviceName, "`system-prompt:` is text, written inline or as "
+                    + "`{file: <path>}` — no other mapping is a system prompt here (a stock "
+                    + "instruction, `{stock: …}`, belongs to a `language-model-judge` service)");
+        }
         if (!(value instanceof String prompt) || prompt.isEmpty()) {
             throw fail(serviceName, "`system-prompt:` is required in the configuration — a "
                     + "language-model service is a model given a job; without a system prompt "
@@ -197,6 +215,41 @@ final class ParameterValidation {
                     + "deadline does not resolve a test run under another.");
         }
         return deadline;
+    }
+
+    /**
+     * The declared retry policy, or {@code null}: no key, no retry.
+     * {@code attempts} counts the requests in all, the first included,
+     * so {@code attempts: 1} is a declared policy of one request.
+     */
+    private static LanguageModelParameters.Retry retry(
+            String serviceName, Map<String, Object> configuration) {
+        Object value = configuration.get("retry");
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof Map<?, ?> policy)) {
+            throw fail(serviceName, "`retry:` is a mapping of `attempts:` and an optional "
+                    + "`delay-ms:` — the one retry this reader performs is the one declared "
+                    + "here");
+        }
+        for (Object key : policy.keySet()) {
+            if (!RETRY_KEYS.contains(key)) {
+                throw fail(serviceName, "`retry:` has unknown key `" + key + ":` — its keys "
+                        + "are " + String.join(", ", RETRY_KEYS));
+            }
+        }
+        Object attempts = policy.get("attempts");
+        if (!(attempts instanceof Integer count) || count < 1) {
+            throw fail(serviceName, "`retry:` requires `attempts:`, a whole number of at "
+                    + "least 1 — the requests made in all, the first included");
+        }
+        Object delay = policy.containsKey("delay-ms") ? policy.get("delay-ms") : 0;
+        if (!(delay instanceof Integer wait) || wait < 0) {
+            throw fail(serviceName, "`retry:` `delay-ms:` must be a whole number of "
+                    + "milliseconds, zero or more — the fixed wait between attempts");
+        }
+        return new LanguageModelParameters.Retry(count, wait);
     }
 
     private static String string(

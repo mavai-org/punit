@@ -1,0 +1,10 @@
+format: mavai-contract/1
+contract: judged-refused-rubric-not-read
+service: echo-service
+criteria:
+  - name: correct
+    threshold: 0.9
+    contains: "echo"
+inputs:
+  - input: "Can children take aspirin?"
+    expected: { judge: reads-no-rubric, rubric: "Not under 16." }

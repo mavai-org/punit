@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.mavai.punit.decl.internal.model.FormDeclaration;
 import org.mavai.punit.decl.internal.model.NumericValue;
@@ -17,14 +18,39 @@ import org.mavai.punit.decl.internal.model.PostconditionForm;
  * checks — {@code path:} belongs to the string and value-comparison
  * forms, a set form judges a selection collectively so it requires a
  * declared view and a {@code path:}, and {@code parses:} names its
- * view as its argument, never via {@code in:}.
+ * view as its argument, never via {@code in:}. A {@code judge:} form
+ * may carry a {@code rubric:} operand, under an input's {@code
+ * expected:} only.
  */
 final class FormParser {
 
     private FormParser() {}
 
+    /** A criterion-level form: its own entry, or one of the criterion's {@code postconditions:}. */
     static FormDeclaration parse(Map<String, Object> entry, String where, Map<String, String> views) {
+        if (entry.containsKey("rubric")) {
+            throw fail(where + ": `rubric:` belongs to one input — write it under that input's "
+                    + "`expected:`, beside `judge:`; it is refused at criterion level");
+        }
+        return parse(entry, where, views, null);
+    }
+
+    /**
+     * A form under an input's {@code expected:}, where a {@code judge:}
+     * form may carry a {@code rubric:}.
+     *
+     * @param rubricText reads a {@code rubric:} value, inline text or a
+     *     file reference, as text
+     */
+    static FormDeclaration parseExpected(Map<String, Object> entry, String where,
+            Map<String, String> views, Function<Object, String> rubricText) {
+        return parse(entry, where, views, rubricText);
+    }
+
+    private static FormDeclaration parse(Map<String, Object> entry, String where,
+            Map<String, String> views, Function<Object, String> rubricText) {
         Set<String> keys = new LinkedHashSet<>(entry.keySet());
+        boolean rubricDeclared = keys.remove("rubric");
         String view = FormDeclaration.RAW_VIEW;
         String path = null;
         if (keys.contains("in")) {
@@ -66,6 +92,14 @@ final class FormParser {
         }
         Object argument = entry.get(formKey);
         checkArgument(form, argument, where);
+        String rubric = null;
+        if (rubricDeclared) {
+            if (!form.judged()) {
+                throw fail(where + ": `rubric:` is an operand of `judge:` and is refused "
+                        + "beside `" + form.key() + ":`");
+            }
+            rubric = rubricText.apply(entry.get("rubric"));
+        }
         if (form == PostconditionForm.SET_OF) {
             // The composite operand parses to its normalised declaration:
             // member lists deduplicated (membership semantics), the
@@ -110,7 +144,7 @@ final class FormParser {
                         + declared(views) + ")");
             }
         }
-        return new FormDeclaration(form, argument, view, path, optional);
+        return new FormDeclaration(form, argument, view, path, optional, rubric);
     }
 
     private static void checkArgument(PostconditionForm form, Object argument, String where) {
@@ -137,6 +171,12 @@ final class FormParser {
                                 + "is `is-null: true`");
                     }
                     throw fail(where + ": `" + form.key() + ":` takes a string");
+                }
+            }
+            case JUDGE -> {
+                if (!(argument instanceof String name) || name.isEmpty()) {
+                    throw fail(where + ": `judge:` names a service of type "
+                            + "`language-model-judge` declared in the services file");
                 }
             }
             case SATISFIES -> {

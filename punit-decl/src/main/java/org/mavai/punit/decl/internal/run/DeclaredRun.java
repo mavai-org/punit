@@ -2,7 +2,6 @@ package org.mavai.punit.decl.internal.run;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.NoFactors;
 import org.mavai.punit.api.Sampling;
@@ -174,11 +173,12 @@ public final class DeclaredRun implements Declared {
         }
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         List<Map<String, Object>> grid = services.explorationGrid(declaration.service());
         int perConfig = exploreBudget(declaration);
@@ -189,8 +189,8 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
-                                services, covariateFeed, configuration, inputs, true))
+                                declaration, criteria,
+                                services, identityFeed, configuration, inputs, true))
                         .inputs(inputs)
                         .samples(perConfig)
                         .build();
@@ -266,11 +266,12 @@ public final class DeclaredRun implements Declared {
 
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         Map<String, Object> initial = new java.util.LinkedHashMap<>(
                 services.baselineConfiguration(declaration.service()));
@@ -285,8 +286,8 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
-                                services, covariateFeed, configuration, inputs, false))
+                                declaration, criteria,
+                                services, identityFeed, configuration, inputs, false))
                         .inputs(inputs)
                         .samples(perIteration)
                         .build();
@@ -377,10 +378,20 @@ public final class DeclaredRun implements Declared {
         return 5;
     }
 
+    /** The covariate feed with one identity entry per judge the contract uses. */
+    private static Map<String, String> withJudges(
+            Map<String, String> covariateFeed, JudgeResolver judges) {
+        if (judges.used().isEmpty()) {
+            return covariateFeed;
+        }
+        Map<String, String> merged = new java.util.LinkedHashMap<>(covariateFeed);
+        merged.putAll(judges.covariates());
+        return merged;
+    }
+
     private ServiceContract<Map<String, Object>, Object, String> exploreContract(
             ContractDeclaration declaration,
             Criteria<String> criteria,
-            AtomicReference<Object> currentInput,
             ServicesResolver services,
             Map<String, String> covariateFeed,
             Map<String, Object> configuration,
@@ -409,8 +420,12 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
+            }
+
+            @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 return point.invoke(input, tracker::recordTokens);
             }
 
@@ -548,12 +563,14 @@ public final class DeclaredRun implements Declared {
         Map<String, String> covariates = new java.util.LinkedHashMap<>(configurationCovariates);
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, claims.tolerateByCriterion(), claims.power(),
-                registry);
+                declaration, views, claims.tolerateByCriterion(), claims.power(),
+                registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        // Each judge the contract uses is part of the run's identity.
+        covariates.putAll(judges.covariates());
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
             @Override
             public Criteria<String> criteria() {
@@ -561,8 +578,12 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
+            }
+
+            @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 // A configured service keeps its token channel — the
                 // cost accounting listens through the sink; a bare code
                 // binding has no token notion.

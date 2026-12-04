@@ -146,7 +146,7 @@ public final class PromptEngineer implements StepperProvider {
                             new LanguageModelParameters(systemPrompt, metaProvider, null,
                                     metaModel, temperature, null, null, null, null,
                                     LanguageModelParameters.DEFAULT_MAX_TOKENS,
-                                    LanguageModelParameters.DEFAULT_DEADLINE_MS)));
+                                    LanguageModelParameters.DEFAULT_DEADLINE_MS, null)));
             System.out.println("[PUNIT] note: prompt-engineer meta model: provider "
                     + (metaProvider == null ? "openai-compatible" : metaProvider) + ", model "
                     + (metaModel == null ? "(environment default)" : metaModel)

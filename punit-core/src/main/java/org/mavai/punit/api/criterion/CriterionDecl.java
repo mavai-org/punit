@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionCheck;
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A single-criterion verdict-producing strategy — the value behind
@@ -62,20 +63,20 @@ import org.mavai.punit.api.PostconditionCheck;
 public final class CriterionDecl<O> implements Decl<O> {
 
     private final CriterionPosture posture;
-    private final List<NamedPostcondition<O>> postconditions;
+    private final List<Postcondition<O>> postconditions;
     private final Optional<String> name;
     private final Optional<OptionalSlack> optionalSlack;
 
-    CriterionDecl(CriterionPosture posture, List<NamedPostcondition<O>> postconditions) {
+    CriterionDecl(CriterionPosture posture, List<Postcondition<O>> postconditions) {
         this(posture, postconditions, Optional.empty());
     }
 
-    CriterionDecl(CriterionPosture posture, List<NamedPostcondition<O>> postconditions,
+    CriterionDecl(CriterionPosture posture, List<Postcondition<O>> postconditions,
             Optional<String> name) {
         this(posture, postconditions, name, Optional.empty());
     }
 
-    CriterionDecl(CriterionPosture posture, List<NamedPostcondition<O>> postconditions,
+    CriterionDecl(CriterionPosture posture, List<Postcondition<O>> postconditions,
             Optional<String> name, Optional<OptionalSlack> optionalSlack) {
         this.posture = Objects.requireNonNull(posture, "posture");
         this.postconditions = List.copyOf(postconditions);
@@ -119,7 +120,13 @@ public final class CriterionDecl<O> implements Decl<O> {
 
     /** Named postconditions in declaration order. May be empty. */
     public List<NamedPostcondition<O>> postconditions() {
-        return postconditions;
+        List<NamedPostcondition<O>> named = new ArrayList<>();
+        for (Postcondition<O> p : postconditions) {
+            if (p instanceof Postcondition.Leaf<O> leaf) {
+                named.add(new NamedPostcondition<>(leaf.description(), leaf.check(), leaf.required()));
+            }
+        }
+        return List.copyOf(named);
     }
 
     /** The declared optional-check failure budget, when one is declared. */
@@ -143,9 +150,9 @@ public final class CriterionDecl<O> implements Decl<O> {
         if (postconditions.isEmpty()) {
             throw new IllegalStateException(
                     ".optional() marks the postcondition declared before it — declare a "
-                            + ".where(...) / .satisfies(...) check first");
+                            + ".where(...) / .satisfies(...) / .judgedBy(...) check first");
         }
-        List<NamedPostcondition<O>> next = new ArrayList<>(postconditions);
+        List<Postcondition<O>> next = new ArrayList<>(postconditions);
         next.set(next.size() - 1, next.get(next.size() - 1).asOptional());
         return new CriterionDecl<>(posture, next, name, optionalSlack);
     }
@@ -416,17 +423,78 @@ public final class CriterionDecl<O> implements Decl<O> {
         if (id.isBlank()) {
             throw new IllegalArgumentException("id must not be blank");
         }
-        List<Postcondition<O>> clauses = new ArrayList<>(postconditions.size());
-        for (NamedPostcondition<O> p : postconditions) {
-            clauses.add(new Postcondition.Leaf<>(p.name(), p.check(), p.required()));
-        }
+        List<Postcondition<O>> clauses = new ArrayList<>(postconditions);
         return new DirectCriterion<>(id, clauses, optionalSlack).withPosture(posture);
     }
 
-    private CriterionDecl<O> appendPostcondition(String postconditionName, PostconditionCheck<O> check) {
-        List<NamedPostcondition<O>> next = new ArrayList<>(postconditions.size() + 1);
+    /**
+     * Adds a deterministic check that sees the trial's input as well
+     * as the value under check. The check is made by the contract's
+     * {@code perInput} method.
+     */
+    public CriterionDecl<O> where(String name, InputCheck<O> check) {
+        Objects.requireNonNull(name, "name");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException(".where(name, ...) requires a non-blank name");
+        }
+        Objects.requireNonNull(check, "check");
+        return append(new Postcondition.InputAware<>(name, check, true));
+    }
+
+    /**
+     * Puts the whole value to a judge, with no rubric. The value must
+     * be text; for any other type, say which part the judge is sent
+     * with {@link #judgedBy(Judge, Function)}.
+     *
+     * <p>Checks run in the order declared, and a judge is not asked for
+     * a trial that has already failed this criterion.
+     */
+    public CriterionDecl<O> judgedBy(Judge judge) {
+        Objects.requireNonNull(judge, "judge");
+        return judgedBy(judge, JudgedChecks.wholeValue(judge));
+    }
+
+    /**
+     * Puts a chosen part of the value to a judge, with no rubric.
+     *
+     * @param response the part the judge is sent, as text; where it
+     *     gives {@code null} the part is absent, the check fails and
+     *     the judge is not asked
+     */
+    public CriterionDecl<O> judgedBy(Judge judge, Function<O, String> response) {
+        return append(JudgedChecks.withoutRubric(judge, response));
+    }
+
+    /**
+     * Puts the whole value to a judge with a rubric drawn from the
+     * input. The judge is asked only for the inputs that have a rubric.
+     * The source is made by the contract's {@code rubric} method.
+     */
+    public CriterionDecl<O> judgedBy(Judge judge, RubricSource rubric) {
+        Objects.requireNonNull(judge, "judge");
+        return judgedBy(judge, JudgedChecks.wholeValue(judge), rubric);
+    }
+
+    /**
+     * Puts a chosen part of the value to a judge with a rubric drawn
+     * from the input. The judge is asked only for the inputs that have
+     * a rubric.
+     */
+    public CriterionDecl<O> judgedBy(Judge judge, Function<O, String> response, RubricSource rubric) {
+        return append(JudgedChecks.withRubric(judge, response, rubric));
+    }
+
+    private CriterionDecl<O> append(Postcondition<O> postcondition) {
+        List<Postcondition<O>> next = new ArrayList<>(postconditions.size() + 1);
         next.addAll(postconditions);
-        next.add(new NamedPostcondition<>(postconditionName, check));
+        next.add(postcondition);
+        return new CriterionDecl<>(posture, next, name, optionalSlack);
+    }
+
+    private CriterionDecl<O> appendPostcondition(String postconditionName, PostconditionCheck<O> check) {
+        List<Postcondition<O>> next = new ArrayList<>(postconditions.size() + 1);
+        next.addAll(postconditions);
+        next.add(new Postcondition.Leaf<>(postconditionName, check));
         return new CriterionDecl<>(posture, next, name, optionalSlack);
     }
 }

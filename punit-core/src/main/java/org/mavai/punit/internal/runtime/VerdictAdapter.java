@@ -138,6 +138,9 @@ public final class VerdictAdapter {
         if (result.refused()) {
             return adaptRefused(result, engine, b);
         }
+        if (result.stopped()) {
+            return adaptStopped(result, engine, b);
+        }
 
         // Per-criterion structural decomposition: the per-criterion verdict
         // rows and the composite over them. The
@@ -148,17 +151,21 @@ public final class VerdictAdapter {
         org.mavai.punit.verdict.PerCriterionStructure perCriterion = translatePerCriterion(
                 result.perCriterionEvaluation(), decisions,
                 result.composition().flatMap(VerdictComposition::functionalMode)
-                        .orElse(EnforcementMode.ENFORCED));
+                        .orElse(EnforcementMode.ENFORCED),
+                result.judging());
 
-        // Execution
+        // Execution. A trial no criterion failed and a judge left
+        // undecided is neither a success nor a failure, so the two need
+        // not sum to the samples executed.
+        int successes = engine.successes() - result.judging().undecidedTrials();
         double threshold = testThreshold(perCriterion, result.criterionResults());
         double observed = engine.samplesExecuted() == 0
                 ? 0.0
-                : (double) engine.successes() / (double) engine.samplesExecuted();
+                : (double) successes / (double) engine.samplesExecuted();
         b.execution(
                 engine.plannedSamples(),
                 engine.samplesExecuted(),
-                engine.successes(),
+                successes,
                 engine.failures(),
                 threshold,
                 observed,
@@ -166,7 +173,7 @@ public final class VerdictAdapter {
         b.intent(result.intent(), engine.confidence());
 
         // Functional + latency dimensions
-        b.functionalDimension(engine.successes(), engine.failures());
+        b.functionalDimension(successes, engine.failures());
         List<LatencyEvaluation> evaluations = latencyEvaluations(result.criterionResults());
         Optional<Verdict> latencyVerdict = result.composition()
                 .flatMap(VerdictComposition::latencyVerdict);
@@ -275,10 +282,37 @@ public final class VerdictAdapter {
         return b.build();
     }
 
+    /**
+     * A run a judge's defect stopped: identity, the execution so far,
+     * the termination with the judge and what refused it, each
+     * criterion's counts with what its judges did, the standings, and
+     * no verdict — no dimension, no statistics, no decided row.
+     */
+    private static ProbabilisticTestVerdict adaptStopped(
+            ProbabilisticTestResult result, EngineRunSummary engine,
+            ProbabilisticTestVerdictBuilder b) {
+        org.mavai.punit.api.spec.JudgeStop stop = result.judging().stop().orElseThrow();
+        b.execution(engine.plannedSamples(), engine.samplesExecuted(),
+                engine.successes() - result.judging().undecidedTrials(), engine.failures(),
+                0.0, 0.0, engine.elapsedMs());
+        b.intent(result.intent(), engine.confidence());
+        b.cost(engine.tokensConsumed(), 0L, 0L, TokenMode.NONE);
+        result.contractRef().ifPresent(ref -> b.provenance(null, ref, null));
+        b.judgeDefect(stop.judge(), stop.detail());
+        b.criterionVerdict(Verdict.INCONCLUSIVE);
+        b.junitPassed(true);
+        b.perCriterion(translatePerCriterion(
+                result.perCriterionEvaluation(), decisionsByCriterion(result.criterionResults()),
+                EnforcementMode.ENFORCED, result.judging()));
+        result.postconditionStandings().ifPresent(b::postconditionStandings);
+        return b.build();
+    }
+
     private static org.mavai.punit.verdict.PerCriterionStructure translatePerCriterion(
             org.mavai.punit.api.spec.PerCriterionEvaluation evaluation,
             Map<String, Map<?, ?>> decisions,
-            EnforcementMode mode) {
+            EnforcementMode mode,
+            org.mavai.punit.api.spec.Judging judging) {
         if (evaluation.perCriterionVerdicts().isEmpty()) {
             return null;
         }
@@ -286,29 +320,51 @@ public final class VerdictAdapter {
                 evaluation.perCriterionVerdicts().size());
         for (var v : evaluation.perCriterionVerdicts()) {
             var counts = v.counts();
-            if (observational(decisions.get(v.criterionId()))) {
-                rows.add(org.mavai.punit.verdict.CriterionRow.observational(
-                        v.criterionId(), v.verdict(), counts.pass(), counts.fail(), 0));
-                continue;
-            }
-            rows.add(new org.mavai.punit.verdict.CriterionRow(
-                    v.criterionId(),
-                    v.verdict(),
-                    counts.pass(),
-                    counts.fail(),
-                    // No per-trial inconclusive any more — a failed
-                    // transform / no-value trial is a FAIL. The XML
-                    // schema's per-trial inconclusive count is retained
-                    // for cross-framework compatibility and is always
-                    // zero here.
-                    0,
-                    v.observed(),
-                    v.threshold(),
-                    ruleOf(decisions.get(v.criterionId()), "decisionRule"),
-                    requiredPassOf(decisions.get(v.criterionId()))));
+            Map<?, ?> decision = decisions.get(v.criterionId());
+            org.mavai.punit.verdict.CriterionRow row = observational(decision)
+                    ? org.mavai.punit.verdict.CriterionRow.observational(
+                            v.criterionId(), v.verdict(), counts.pass(), counts.fail(), 0)
+                    : inferentialRow(v, decision);
+            rows.add(row.judged(counts.undecided(), decidedByJudgeFailures(decision),
+                    judging.judges(v.criterionId())));
         }
         return new org.mavai.punit.verdict.PerCriterionStructure(
                 rows, evaluation.compositeVerdict(), mode);
+    }
+
+    /**
+     * An inferential row. With trials a judge left undecided no single
+     * count describes the row: it states no observed rate, and it states
+     * its threshold and required count only where the two decisions of
+     * the criterion were held to the same ones.
+     */
+    private static org.mavai.punit.verdict.CriterionRow inferentialRow(
+            org.mavai.punit.api.spec.PerCriterionVerdict v, Map<?, ?> decision) {
+        var counts = v.counts();
+        boolean undecided = counts.undecided() > 0;
+        boolean oneBar = !undecided || decision == null
+                || !Boolean.FALSE.equals(decision.get(PassRate.SAME_BAR_BOTH_WAYS_KEY));
+        return new org.mavai.punit.verdict.CriterionRow(
+                v.criterionId(),
+                v.verdict(),
+                counts.pass(),
+                counts.fail(),
+                // No per-trial inconclusive any more — a failed
+                // transform / no-value trial is a FAIL. The XML
+                // schema's per-trial inconclusive count is retained
+                // for cross-framework compatibility and is always
+                // zero here.
+                0,
+                undecided ? Double.NaN : v.observed(),
+                oneBar ? v.threshold() : Double.NaN,
+                ruleOf(decision, "decisionRule"),
+                oneBar ? requiredPassOf(decision) : java.util.OptionalInt.empty());
+    }
+
+    /** Whether the criterion's rule gave two results and the undecided trials decide between them. */
+    private static boolean decidedByJudgeFailures(Map<?, ?> decision) {
+        return decision != null && PassRate.DECIDED_BY_JUDGE_FAILURES.equals(
+                decision.get(PassRate.INCONCLUSIVE_CAUSE_KEY));
     }
 
     /** Whether the criterion's decision artefacts name it observational (zero-failures). */
@@ -460,18 +516,23 @@ public final class VerdictAdapter {
         // A criterion decided by observation is decided by no rule, so no
         // single rule decided a functional dimension that carries one.
         boolean decidedByObservation = false;
+        // Nor did one where the undecided trials decided a criterion: its
+        // rule gave two results, and neither is the verdict.
+        boolean decidedByUndecided = false;
         if (functionalBinds) {
             for (var v : result.perCriterionEvaluation().perCriterionVerdicts()) {
                 Map<?, ?> d = decisions.get(v.criterionId());
                 decidedByObservation |= observational(d);
+                decidedByUndecided |= decidedByJudgeFailures(d);
                 ruleOf(d, "decisionRule").ifPresent(rules::add);
             }
         }
         if (latencyBinds) {
             evaluations.forEach(e -> rules.add(e.decisionRule()));
         }
-        Optional<DecisionRule> single = rules.size() == 1 && !decidedByObservation
-                ? Optional.of(rules.iterator().next()) : Optional.empty();
+        Optional<DecisionRule> single =
+                rules.size() == 1 && !decidedByObservation && !decidedByUndecided
+                        ? Optional.of(rules.iterator().next()) : Optional.empty();
         return result.composition()
                 .map(c -> new TestDecision(List.of(), Optional.empty(), single, c.triggering(),
                         c.falseComplianceEnvelope(), c.falseDegradationSignalEnvelope()))
@@ -604,6 +665,7 @@ public final class VerdictAdapter {
             case IMPOSSIBILITY -> TerminationReason.IMPOSSIBILITY;
             case SUCCESS_GUARANTEED -> TerminationReason.SUCCESS_GUARANTEED;
             case CONFIGURATION_REFUSED -> TerminationReason.CONFIGURATION_REFUSED;
+            case JUDGE_DEFECT -> TerminationReason.JUDGE_DEFECT;
         };
     }
 }

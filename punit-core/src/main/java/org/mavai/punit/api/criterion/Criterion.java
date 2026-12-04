@@ -2,6 +2,9 @@ package org.mavai.punit.api.criterion;
 
 import java.util.Optional;
 
+import org.mavai.punit.api.TrialContext;
+import org.mavai.punit.api.judge.Judge;
+
 /**
  * A named, contract-level partition of the functional dimension. A
  * criterion is a unit that judges a single sample's produced value
@@ -107,6 +110,25 @@ public interface Criterion<O> {
      */
     default CriterionSampleResult evaluate(O value, Optional<O> expected) {
         return evaluate(value);
+    }
+
+    /**
+     * Evaluates one trial with its input at hand. A criterion with an
+     * input-aware or a judged check needs the input; the others ignore
+     * it, which is the default.
+     *
+     * @param trial the trial's input, as a contract supplies it
+     */
+    default CriterionSampleResult evaluate(O value, Optional<O> expected, TrialContext trial) {
+        return evaluate(value, expected);
+    }
+
+    /**
+     * The judges this criterion asks, in the order declared. Empty for
+     * a criterion with no judged check, which is the default.
+     */
+    default java.util.List<Judge> judges() {
+        return java.util.List.of();
     }
 
     /**

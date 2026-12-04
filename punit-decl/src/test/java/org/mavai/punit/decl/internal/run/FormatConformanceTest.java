@@ -13,7 +13,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -257,7 +256,8 @@ class FormatConformanceTest {
             ContractDeclaration declaration = ContractParser.parse(text, path);
             StockViews views = new StockViews(declaration, registry);
             CriteriaCompiler compiler = new CriteriaCompiler(
-                    declaration, views, new AtomicReference<>(), Map.of(), null, registry);
+                    declaration, views, Map.of(), null, registry,
+                    JudgeResolver.withoutServices());
             compiler.validateEagerly();
             compiler.compile();
         } else {

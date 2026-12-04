@@ -88,6 +88,11 @@ final class ServicesResolver {
         return configured.get(serviceName);
     }
 
+    /** The declared type of a defined service. */
+    String typeOf(String serviceName) {
+        return entries.get(serviceName).type();
+    }
+
     /** Whether a definition exists for the service name. */
     boolean isDefined(String serviceName) {
         return entries.containsKey(serviceName);
@@ -192,7 +197,10 @@ final class ServicesResolver {
         Map<String, Object> resolved = new LinkedHashMap<>(mapping);
         for (String key : keys) {
             Object value = resolved.get(key);
-            if (!(value instanceof Map<?, ?> reference)) {
+            // A mapping with no `file` key is not a file reference: what
+            // else it may be (a judge's stock instruction, say) is the
+            // type's to accept or refuse.
+            if (!(value instanceof Map<?, ?> reference) || !reference.containsKey("file")) {
                 continue;
             }
             String location = "service '" + name + "': " + where + ": `" + key + ":`";

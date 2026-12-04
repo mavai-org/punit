@@ -18,8 +18,11 @@ import java.util.function.BiConsumer;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.InputSupplier;
 import org.mavai.punit.api.LatencyResult;
+import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.covariate.Covariate;
+import org.mavai.punit.api.criterion.CriterionSampleOutcome;
+import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.api.spec.BaselineStatistics;
 import org.mavai.punit.api.spec.Configuration;
@@ -319,14 +322,45 @@ public final class BaselineEmitter {
             SampleSummary<?> summary) {
         Map<String, PassRateStatistics> byCriterion = new LinkedHashMap<>();
         for (CriterionSampleCounts c : summary.criterionSampleCounts()) {
-            int criterionTotal = c.pass() + c.fail();
+            // Three counts: the rate is passes over every trial, so the
+            // undecided trials count as fails in it, and they are also
+            // recorded as their own count.
+            int criterionTotal = c.total();
             double observed = criterionTotal == 0
                     ? 0.0
                     : (double) c.pass() / (double) criterionTotal;
-            byCriterion.put(c.criterionId(),
-                    new PassRateStatistics(observed, criterionTotal));
+            byCriterion.put(c.criterionId(), new PassRateStatistics(
+                    observed, criterionTotal, c.undecided(),
+                    cannotJudgeTrials(summary, c.criterionId())));
         }
         return new PerCriterionPassRateStatistics(byCriterion);
+    }
+
+    /**
+     * The criterion's undecided trials whose cause is the judge's own
+     * answer that it cannot judge. A trial's cause is that of the first
+     * check that left it undecided.
+     */
+    private static int cannotJudgeTrials(SampleSummary<?> summary, String criterionId) {
+        int count = 0;
+        for (var trial : summary.trials()) {
+            for (var result : trial.outcome().criterionSampleResults()) {
+                if (!result.criterionId().equals(criterionId)
+                        || result.outcome() != CriterionSampleOutcome.UNDECIDED) {
+                    continue;
+                }
+                boolean cannotJudge = result.postconditionResults().stream()
+                        .filter(PostconditionResult::undecided)
+                        .findFirst()
+                        .flatMap(PostconditionResult::judge)
+                        .filter(finding -> finding.kind() == JudgeFinding.Kind.CANNOT_JUDGE)
+                        .isPresent();
+                if (cannotJudge) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     /**

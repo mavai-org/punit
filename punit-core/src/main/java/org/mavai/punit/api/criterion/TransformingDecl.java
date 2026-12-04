@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionCheck;
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A value-form criterion decl whose postcondition chain is evaluated
@@ -38,21 +39,21 @@ public final class TransformingDecl<O, T> implements Decl<O> {
 
     private final CriterionPosture posture;
     private final Function<O, Outcome<T>> transform;
-    private final List<NamedPostcondition<T>> postconditions;
+    private final List<Postcondition<T>> postconditions;
     private final Optional<String> name;
     private final Optional<OptionalSlack> optionalSlack;
 
     TransformingDecl(
             CriterionPosture posture,
             Function<O, Outcome<T>> transform,
-            List<NamedPostcondition<T>> postconditions) {
+            List<Postcondition<T>> postconditions) {
         this(posture, transform, postconditions, Optional.empty(), Optional.empty());
     }
 
     TransformingDecl(
             CriterionPosture posture,
             Function<O, Outcome<T>> transform,
-            List<NamedPostcondition<T>> postconditions,
+            List<Postcondition<T>> postconditions,
             Optional<String> name) {
         this(posture, transform, postconditions, name, Optional.empty());
     }
@@ -60,7 +61,7 @@ public final class TransformingDecl<O, T> implements Decl<O> {
     TransformingDecl(
             CriterionPosture posture,
             Function<O, Outcome<T>> transform,
-            List<NamedPostcondition<T>> postconditions,
+            List<Postcondition<T>> postconditions,
             Optional<String> name,
             Optional<OptionalSlack> optionalSlack) {
         this.posture = Objects.requireNonNull(posture, "posture");
@@ -105,7 +106,13 @@ public final class TransformingDecl<O, T> implements Decl<O> {
 
     /** Named post-transform postconditions in declaration order. May be empty. */
     public List<NamedPostcondition<T>> postconditions() {
-        return postconditions;
+        List<NamedPostcondition<T>> named = new ArrayList<>();
+        for (Postcondition<T> p : postconditions) {
+            if (p instanceof Postcondition.Leaf<T> leaf) {
+                named.add(new NamedPostcondition<>(leaf.description(), leaf.check(), leaf.required()));
+            }
+        }
+        return List.copyOf(named);
     }
 
     /** The declared optional-check failure budget, when one is declared. */
@@ -125,9 +132,9 @@ public final class TransformingDecl<O, T> implements Decl<O> {
         if (postconditions.isEmpty()) {
             throw new IllegalStateException(
                     ".optional() marks the postcondition declared before it — declare a "
-                            + ".where(...) / .satisfies(...) check first");
+                            + ".where(...) / .satisfies(...) / .judgedBy(...) check first");
         }
-        List<NamedPostcondition<T>> next = new ArrayList<>(postconditions);
+        List<Postcondition<T>> next = new ArrayList<>(postconditions);
         next.set(next.size() - 1, next.get(next.size() - 1).asOptional());
         return new TransformingDecl<>(posture, transform, next, name, optionalSlack);
     }
@@ -206,18 +213,79 @@ public final class TransformingDecl<O, T> implements Decl<O> {
         if (id.isBlank()) {
             throw new IllegalArgumentException("id must not be blank");
         }
-        List<Postcondition<T>> clauses = new ArrayList<>(postconditions.size());
-        for (NamedPostcondition<T> p : postconditions) {
-            clauses.add(new Postcondition.Leaf<>(p.name(), p.check(), p.required()));
-        }
+        List<Postcondition<T>> clauses = new ArrayList<>(postconditions);
         return new TransformingCriterion<>(id, transform, clauses, optionalSlack)
                 .withPosture(posture);
     }
 
-    private TransformingDecl<O, T> appendPostcondition(String postconditionName, PostconditionCheck<T> check) {
-        List<NamedPostcondition<T>> next = new ArrayList<>(postconditions.size() + 1);
+    /**
+     * Adds a deterministic check that sees the trial's input as well
+     * as the value under check. The check is made by the contract's
+     * {@code perInput} method.
+     */
+    public TransformingDecl<O, T> where(String name, InputCheck<T> check) {
+        Objects.requireNonNull(name, "name");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException(".where(name, ...) requires a non-blank name");
+        }
+        Objects.requireNonNull(check, "check");
+        return append(new Postcondition.InputAware<>(name, check, true));
+    }
+
+    /**
+     * Puts the whole value to a judge, with no rubric. The value must
+     * be text; for any other type, say which part the judge is sent
+     * with {@link #judgedBy(Judge, Function)}.
+     *
+     * <p>Checks run in the order declared, and a judge is not asked for
+     * a trial that has already failed this criterion.
+     */
+    public TransformingDecl<O, T> judgedBy(Judge judge) {
+        Objects.requireNonNull(judge, "judge");
+        return judgedBy(judge, JudgedChecks.wholeValue(judge));
+    }
+
+    /**
+     * Puts a chosen part of the value to a judge, with no rubric.
+     *
+     * @param response the part the judge is sent, as text; where it
+     *     gives {@code null} the part is absent, the check fails and
+     *     the judge is not asked
+     */
+    public TransformingDecl<O, T> judgedBy(Judge judge, Function<T, String> response) {
+        return append(JudgedChecks.withoutRubric(judge, response));
+    }
+
+    /**
+     * Puts the whole value to a judge with a rubric drawn from the
+     * input. The judge is asked only for the inputs that have a rubric.
+     * The source is made by the contract's {@code rubric} method.
+     */
+    public TransformingDecl<O, T> judgedBy(Judge judge, RubricSource rubric) {
+        Objects.requireNonNull(judge, "judge");
+        return judgedBy(judge, JudgedChecks.wholeValue(judge), rubric);
+    }
+
+    /**
+     * Puts a chosen part of the value to a judge with a rubric drawn
+     * from the input. The judge is asked only for the inputs that have
+     * a rubric.
+     */
+    public TransformingDecl<O, T> judgedBy(Judge judge, Function<T, String> response, RubricSource rubric) {
+        return append(JudgedChecks.withRubric(judge, response, rubric));
+    }
+
+    private TransformingDecl<O, T> append(Postcondition<T> postcondition) {
+        List<Postcondition<T>> next = new ArrayList<>(postconditions.size() + 1);
         next.addAll(postconditions);
-        next.add(new NamedPostcondition<>(postconditionName, check));
+        next.add(postcondition);
+        return new TransformingDecl<>(posture, transform, next, name, optionalSlack);
+    }
+
+    private TransformingDecl<O, T> appendPostcondition(String postconditionName, PostconditionCheck<T> check) {
+        List<Postcondition<T>> next = new ArrayList<>(postconditions.size() + 1);
+        next.addAll(postconditions);
+        next.add(new Postcondition.Leaf<>(postconditionName, check));
         return new TransformingDecl<>(posture, transform, next, name, optionalSlack);
     }
 }

@@ -2145,7 +2145,7 @@ to the published **mavai verdict schema**:
 
 - Namespace: `http://mavai.org/verdict/1.0`
 - Root: `<verdict-record>`
-- Schema: punit writes verdict-1.11 records; the `verdict-1.x.xsd`
+- Schema: punit writes verdict-1.12 records; the `verdict-1.x.xsd`
   revisions bundled in `punit-report` are vendored from the published
   mavai schema releases.
 

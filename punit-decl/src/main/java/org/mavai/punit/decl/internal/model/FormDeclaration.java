@@ -18,13 +18,22 @@ package org.mavai.punit.decl.internal.model;
  *     before a declaration leaves it; nothing downstream sees {@code null}.
  * @param path the selection expression, or {@code null} when the form
  *     judges its subject whole
+ * @param optional whether the check is marked {@code optional: true}
+ * @param rubric the guidance an input gives its judge, as text; {@code
+ *     null} when the form declares none. Only a {@code judge} form under
+ *     an input's {@code expected:} carries one
  */
 public record FormDeclaration(
-        PostconditionForm form, Object argument, String view, String path, boolean optional) {
+        PostconditionForm form,
+        Object argument,
+        String view,
+        String path,
+        boolean optional,
+        String rubric) {
 
     /** A required form — the default; every check is non-negotiable until marked. */
     public FormDeclaration(PostconditionForm form, Object argument, String view, String path) {
-        this(form, argument, view, path, false);
+        this(form, argument, view, path, false, null);
     }
 
     /** The reserved name of the untransformed response. */
@@ -32,6 +41,6 @@ public record FormDeclaration(
 
     /** This form with its defaulted subject resolved to the given view. */
     public FormDeclaration withView(String resolved) {
-        return new FormDeclaration(form, argument, resolved, path, optional);
+        return new FormDeclaration(form, argument, resolved, path, optional, rubric);
     }
 }

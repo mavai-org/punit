@@ -13,6 +13,7 @@ import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
+import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.spec.BaselineProvider;
 import org.mavai.punit.api.spec.Configuration;
 import org.mavai.punit.api.spec.CriterionSampleCounts;
@@ -22,6 +23,7 @@ import org.mavai.punit.api.spec.ExceptionPolicy;
 import org.mavai.punit.api.spec.TerminationReason;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.FailureExemplar;
+import org.mavai.punit.api.spec.JudgeStop;
 import org.mavai.punit.api.spec.SampleClassification;
 import org.mavai.punit.api.spec.SampleExecutor;
 import org.mavai.punit.api.spec.SampleObserver;
@@ -73,6 +75,10 @@ public final class Engine {
         this.baselineProvider = Objects.requireNonNull(baselineProvider, "baselineProvider");
     }
 
+    /**
+     * Runs the spec. When a judge's defect stops the run, the spec is
+     * told what the run had sampled, and the defect is then rethrown.
+     */
     public EngineResult run(Spec spec) {
         Objects.requireNonNull(spec, "spec");
         return spec.dispatch(new Spec.Dispatcher<EngineResult>() {
@@ -149,13 +155,19 @@ public final class Engine {
                 effectiveSamples);
 
         long t0 = System.nanoTime();
-        executor.runSamples(
-                serviceContract,
-                cfg.inputs(),
-                effectiveSamples,
-                cycleStart,
-                agg,
-                tracker::shouldStopBeforeNextSample);
+        try {
+            executor.runSamples(
+                    serviceContract,
+                    cfg.inputs(),
+                    effectiveSamples,
+                    cycleStart,
+                    agg,
+                    tracker::shouldStopBeforeNextSample);
+        } catch (JudgeDefectException defect) {
+            SampleSummary<OT> soFar = agg.toSummary(Duration.ofNanos(System.nanoTime() - t0));
+            agg.stop().ifPresent(stop -> spec.stopped(soFar, stop));
+            throw defect;
+        }
         Duration elapsed = Duration.ofNanos(System.nanoTime() - t0);
         return agg.toSummary(elapsed);
     }
@@ -201,10 +213,12 @@ public final class Engine {
                 new LinkedHashMap<>();
         private static final int EXEMPLAR_CAP_PER_CLAUSE = 3;
         private int successes = 0;
+        private int undecided;
         private int failures = 0;
         private int retainedFailures = 0;
         private long tokensConsumed = 0L;
         private int failuresDropped = 0;
+        private JudgeStop stop;
 
         Aggregator(ServiceContract<?, IT, OT> serviceContract,
                    List<IT> inputs,
@@ -269,6 +283,13 @@ public final class Engine {
             if (throwable instanceof Error e) {
                 throw e;
             }
+            // A judge that broke is a defect of the instrument. It ends
+            // the run under every policy and is never counted as a
+            // failure of the service.
+            if (throwable instanceof JudgeDefectException defect) {
+                defect.criterion().ifPresent(criterion -> recordStop(index, defect, criterion));
+                throw defect;
+            }
             if (exceptionPolicy == ExceptionPolicy.ABORT_TEST) {
                 if (throwable instanceof RuntimeException re) {
                     throw re;
@@ -283,6 +304,26 @@ public final class Engine {
                     0L,
                     elapsed);
             record(index, synthetic, classify(synthetic));
+        }
+
+        /**
+         * The sample the run stopped on is undecided for the criterion
+         * its judge was asked for, and is counted nowhere else: its
+         * other criteria were not all evaluated.
+         */
+        private void recordStop(int index, JudgeDefectException defect, String criterion) {
+            for (var declared : serviceContract.criteria().asList()) {
+                criterionCounts.computeIfAbsent(declared.id(), k -> new MutableCriterionCounts());
+            }
+            criterionCounts.computeIfAbsent(criterion, k -> new MutableCriterionCounts())
+                    .undecided++;
+            stop = new JudgeStop(defect.judge(), criterion, index, cycleIndexFor(index),
+                    defect.getMessage(), defect.status().orElse(org.mavai.punit.api.judge.JudgeFinding.NO_STATUS));
+        }
+
+        /** The judge's defect that stopped the run, when one did. */
+        Optional<JudgeStop> stop() {
+            return Optional.ofNullable(stop);
         }
 
         private SampleClassification classify(ServiceContractOutcome<?, OT> outcome) {
@@ -303,6 +344,9 @@ public final class Engine {
             boolean ok = stamped.value().isOk();
             if (ok) {
                 successes++;
+                if (isUndecided(stamped)) {
+                    undecided++;
+                }
                 retained.add(stamped);
                 passingForLatency.add(stamped);
             } else {
@@ -351,8 +395,10 @@ public final class Engine {
                 tracker.recordEarlyTermination(TerminationReason.IMPOSSIBILITY);
                 return;
             }
+            // A trial no judge decided may yet count as a failure, so only
+            // the decided passes can guarantee success.
             if (earlyTermination.get().successStopAllowed()
-                    && successes >= requiredSuccesses && remaining > 0) {
+                    && successes - undecided >= requiredSuccesses && remaining > 0) {
                 tracker.recordEarlyTermination(TerminationReason.SUCCESS_GUARANTEED);
             }
         }
@@ -374,6 +420,17 @@ public final class Engine {
             }
         }
 
+        /** A trial that failed no criterion and that a judge left undecided. */
+        private static boolean isUndecided(ServiceContractOutcome<?, ?> stamped) {
+            for (var entry : stamped.criterionSampleResults()) {
+                if (entry.outcome()
+                        == org.mavai.punit.api.criterion.CriterionSampleOutcome.UNDECIDED) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private static final class MutableFailureBucket {
             int count = 0;
             final List<FailureExemplar> exemplars = new ArrayList<>();
@@ -384,6 +441,7 @@ public final class Engine {
             int conditionFail = 0;
             int transformFail = 0;
             int applyFail = 0;
+            int undecided = 0;
         }
 
         private void recordCriterionSampleOutcomes(ServiceContractOutcome<?, OT> stamped) {
@@ -401,6 +459,7 @@ public final class Engine {
                         entry.criterionId(), k -> new MutableCriterionCounts());
                 switch (entry.outcome()) {
                     case PASS -> counts.pass++;
+                    case UNDECIDED -> counts.undecided++;
                     case FAIL -> {
                         // A FAIL carrying a reason is a transform /
                         // no-value failure (the chain never ran); one
@@ -474,7 +533,8 @@ public final class Engine {
             for (var e : criterionCounts.entrySet()) {
                 MutableCriterionCounts c = e.getValue();
                 out.add(new CriterionSampleCounts(
-                        e.getKey(), c.pass, c.conditionFail, c.transformFail, c.applyFail));
+                        e.getKey(), c.pass, c.conditionFail, c.transformFail, c.applyFail,
+                        c.undecided));
             }
             return List.copyOf(out);
         }

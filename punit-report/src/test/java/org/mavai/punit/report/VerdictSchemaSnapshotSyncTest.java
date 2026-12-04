@@ -2,6 +2,7 @@ package org.mavai.punit.report;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +46,24 @@ class VerdictSchemaSnapshotSyncTest {
                     getClass().getResource("/published-interchange/" + schemaFile),
                     "published copy of " + schemaFile + " missing from the fetched release asset");
         }
+    }
+
+    /**
+     * verdict-1.12 is vendored ahead of the mavai-R release that publishes
+     * it, so there is no published copy at the pinned release to hold it
+     * to. Run against a checkout that carries it
+     * ({@code -PinterchangeSchemaDir=/path/to/mavai-R/schema}) the copy is
+     * compared; when the pin moves to that release, the schema joins the
+     * lists above and this test goes.
+     */
+    @Test
+    @DisplayName("embedded verdict-1.12 is byte-identical to the published schema, where one is published")
+    void unreleasedSchemaMatchesWherePublished() throws IOException {
+        String schemaFile = "verdict-1.12.xsd";
+        assumeTrue(getClass().getResource("/published-interchange/" + schemaFile) != null,
+                schemaFile + " is not in the pinned mavai-R release yet");
+        assertArrayEquals(published(schemaFile), embedded(schemaFile),
+                schemaFile + " differs from the published family schema");
     }
 
     private byte[] embedded(String schemaFile) throws IOException {

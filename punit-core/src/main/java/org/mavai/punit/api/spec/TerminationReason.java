@@ -37,5 +37,11 @@ public enum TerminationReason {
      * The configuration was refused before any sample ran
      * (Statistical Companion §5.7.1).
      */
-    CONFIGURATION_REFUSED
+    CONFIGURATION_REFUSED,
+
+    /**
+     * A judge could not be used as configured and the run stopped. The
+     * run has no verdict.
+     */
+    JUDGE_DEFECT
 }

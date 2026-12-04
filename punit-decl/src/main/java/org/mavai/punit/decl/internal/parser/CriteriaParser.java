@@ -56,6 +56,10 @@ final class CriteriaParser {
                         + "views in the `transforms:` block and qualify a check's subject with "
                         + "`in:` and `path:` on the check itself");
             }
+            if (key.equals("rubric")) {
+                throw fail(where + ": `rubric:` belongs to one input — write it under that "
+                        + "input's `expected:`, beside `judge:`; it is refused at criterion level");
+            }
             if (!CRITERION_KEYS.contains(key)) {
                 throw fail(where + ": unknown key `" + key + ":`");
             }

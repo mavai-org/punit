@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicReference;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
@@ -57,11 +56,6 @@ public final class ContractChecker {
                 + declaration.inputs().size() + " inputs");
 
         BindingsRegistry registry = registry(bindingsClassName, facts);
-        StockViews views = new StockViews(declaration, registry);
-        CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, new AtomicReference<>(), Map.of(), null, registry);
-        compiler.validateEagerly();
-        compiler.compile();
 
         Path servicesFile = contractFile.getParent() != null
                 && Files.isRegularFile(contractFile.getParent().resolve("mavai-services.yaml"))
@@ -74,6 +68,17 @@ public final class ContractChecker {
         ServicesResolver services = ServicesResolver.resolve(
                 org.mavai.punit.decl.ContractCheck.class, servicesFile, registry,
                 ServicesResolver.Posture.STRICT);
+        StockViews views = new StockViews(declaration, registry);
+        JudgeResolver judges = new JudgeResolver(services);
+        CriteriaCompiler compiler = new CriteriaCompiler(
+                declaration, views, Map.of(), null, registry, judges);
+        compiler.validateEagerly();
+        compiler.compile();
+        judges.used().forEach((name, judge) -> {
+            facts.add("judge '" + name + "': resolved");
+            judge.declarationWarning().ifPresent(
+                    warning -> facts.add("warning: judge '" + name + "': " + warning));
+        });
         String serviceName = declaration.service();
         if (services.isDefined(serviceName)) {
             ConfiguredService configured = services.lookup(serviceName);

@@ -9,7 +9,7 @@ import org.mavai.punit.api.PostconditionResult;
 
 /**
  * The full per-sample evaluation record for one criterion: the
- * two-valued outcome, the per-postcondition results when the chain
+ * outcome, the per-postcondition results when the chain
  * ran, and — for a FAIL that did not run the chain — the reason the
  * chain did not run.
  *
@@ -59,10 +59,10 @@ public record CriterionSampleResult(
         Objects.requireNonNull(reason, "reason");
         postconditionResults = List.copyOf(postconditionResults);
 
-        if (outcome == CriterionSampleOutcome.PASS) {
+        if (outcome != CriterionSampleOutcome.FAIL) {
             if (reason.isPresent()) {
                 throw new IllegalArgumentException(
-                        "PASS result must not carry a reason");
+                        outcome + " result must not carry a reason");
             }
         } else {
             // FAIL: exactly one of postcondition results (condition
@@ -93,6 +93,16 @@ public record CriterionSampleResult(
      * trial is a non-pass; the failing reason is carried for
      * diagnostics.
      */
+    /**
+     * The result of a trial in which no check failed and a judge that
+     * was asked reached no decision.
+     */
+    public static CriterionSampleResult undecided(
+            String criterionId, List<PostconditionResult> results) {
+        return new CriterionSampleResult(
+                criterionId, CriterionSampleOutcome.UNDECIDED, results, Optional.empty());
+    }
+
     public static CriterionSampleResult failedTransform(
             String criterionId, Outcome.Fail<?> reason) {
         Objects.requireNonNull(reason, "reason");

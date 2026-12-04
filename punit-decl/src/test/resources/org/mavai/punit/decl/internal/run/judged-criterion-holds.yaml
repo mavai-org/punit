@@ -1,0 +1,10 @@
+format: mavai-contract/1
+contract: judged-criterion-holds
+service: echo-service
+criteria:
+  - name: on-topic
+    threshold: 0.9
+    judge: mentions-aspirin
+inputs:
+  - "Can children take aspirin?"
+  - "Is aspirin safe with warfarin?"

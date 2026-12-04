@@ -1,0 +1,290 @@
+package org.mavai.punit.internal.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mavai.punit.api.criterion.Criteria.meeting;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntFunction;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Sampling;
+import org.mavai.punit.api.ServiceContract;
+import org.mavai.punit.api.TokenTracker;
+import org.mavai.punit.api.criterion.Criteria;
+import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
+import org.mavai.punit.api.judge.JudgeDefectException;
+import org.mavai.punit.api.judge.JudgeRequest;
+import org.mavai.punit.api.judge.Judgement;
+import org.mavai.punit.api.spec.DeliveryCause;
+import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.JudgeStop;
+import org.mavai.punit.api.spec.ProbabilisticTest;
+import org.mavai.punit.api.spec.ProbabilisticTestResult;
+import org.mavai.punit.api.spec.TerminationReason;
+import org.mavai.punit.api.spec.Verdict;
+
+@DisplayName("What a run records of its judges")
+class JudgeActivityEngineIntegrationTest {
+
+    record Factors() {}
+
+    private static final String BLANK = "blank";
+
+    /** A judge whose answer to its n-th request, from zero, is scripted. */
+    private static Judge scripted(IntFunction<Outcome<Judgement>> answers) {
+        int[] asked = {0};
+        return new Judge() {
+            @Override public String name() {
+                return "safe-advice";
+            }
+            @Override public String fingerprint() {
+                return "9c1e4a70b2d5";
+            }
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                return JudgeAnswer.of(answers.apply(asked[0]++));
+            }
+        };
+    }
+
+    /** Answers blank for the input "blank", so a not-blank check fails before the judge. */
+    private static final class Advice implements ServiceContract<Factors, String, String> {
+        private final Judge judge;
+
+        Advice(Judge judge) {
+            this.judge = judge;
+        }
+
+        @Override public Criteria<String> criteria() {
+            return meeting().<String>zeroFailures().name("safe")
+                    .satisfies("is not blank", text -> text.isBlank()
+                            ? Outcome.fail("blank", "the advice is blank")
+                            : Outcome.ok(text))
+                    .judgedBy(judge);
+        }
+
+        @Override public Outcome<String> invoke(String input, TokenTracker tracker) {
+            return Outcome.ok(BLANK.equals(input) ? "" : "Not under 16.");
+        }
+    }
+
+    private static ProbabilisticTest spec(Judge judge, int samples, String... inputs) {
+        Sampling<Factors, String, String> sampling = Sampling.<Factors, String, String>builder()
+                .serviceContractFactory(f -> new Advice(judge))
+                .inputs(inputs)
+                .samples(samples)
+                .build();
+        return ProbabilisticTest.testing(sampling, new Factors()).build();
+    }
+
+    private static ProbabilisticTestResult run(Judge judge, int samples, String... inputs) {
+        return (ProbabilisticTestResult) new Engine().run(spec(judge, samples, inputs));
+    }
+
+    @Test
+    @DisplayName("each judge's counts, its fingerprint and its undelivered judgements by cause")
+    void countsAndCauses() {
+        Judge judge = scripted(n -> switch (n) {
+            case 0 -> Outcome.ok(Judgement.cannotJudge("The response is unclear."));
+            case 1, 2 -> DeliveryCause.SERVER_ERROR.fail("HTTP 503 from the provider");
+            case 3 -> DeliveryCause.UNUSABLE_RESPONSE.fail("the answer has no verdict field");
+            case 4 -> Outcome.fail("judge", "request-rejected", "HTTP 400: response too long");
+            default -> Outcome.ok(Judgement.pass());
+        });
+
+        // The ten samples on "blank" fail the first check, so the judge is not asked.
+        ProbabilisticTestResult result = run(judge, 20, "Can children take aspirin?", BLANK);
+
+        JudgeActivity activity = result.judging().judges("safe").get(0);
+        assertThat(activity.judge()).isEqualTo("safe-advice");
+        assertThat(activity.fingerprint()).isEqualTo("9c1e4a70b2d5");
+        assertThat(activity.passed()).isEqualTo(5);
+        assertThat(activity.failed()).isZero();
+        assertThat(activity.cannotJudge()).isEqualTo(1);
+        assertThat(activity.undelivered()).isEqualTo(4);
+        assertThat(activity.skipped()).isEqualTo(10);
+        assertThat(activity.undeliveredByCause()).containsExactly(
+                Map.entry("server-error", 2), Map.entry("unusable-response", 1));
+    }
+
+    @Test
+    @DisplayName("the first three failed requests are stated with their trials, the rest counted")
+    void errorsAreCapped() {
+        Judge judge = scripted(n -> n < 5
+                ? DeliveryCause.SERVER_ERROR.fail("HTTP 503, request " + n)
+                : Outcome.ok(Judgement.pass()));
+
+        JudgeActivity activity = run(judge, 8, "Can children take aspirin?")
+                .judging().judges("safe").get(0);
+
+        assertThat(activity.errors()).containsExactly(
+                new JudgeActivity.Error(0, "HTTP 503, request 0"),
+                new JudgeActivity.Error(1, "HTTP 503, request 1"),
+                new JudgeActivity.Error(2, "HTTP 503, request 2"));
+        assertThat(activity.errorsElided()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("the first three trials a judge failed carry its reasoning, the trial and the input")
+    void failedTrialsAreCapped() {
+        Judge judge = scripted(n -> Outcome.ok(n % 2 == 1
+                ? Judgement.fail("No warning is given, request " + n)
+                : Judgement.pass()));
+        Sampling<Factors, String, String> sampling = Sampling.<Factors, String, String>builder()
+                .serviceContractFactory(f -> new Advice(judge))
+                .inputs("Can children take aspirin?", "Can I take ibuprofen with warfarin?")
+                .samples(8)
+                .build();
+
+        ProbabilisticTestResult result = (ProbabilisticTestResult) new Engine().run(
+                ProbabilisticTest.testing(sampling, new Factors()).disableEarlyTermination().build());
+
+        JudgeActivity activity = result.judging().judges("safe").get(0);
+        assertThat(activity.failed()).isEqualTo(4);
+        assertThat(activity.failedTrials()).containsExactly(
+                new JudgeActivity.FailedTrial(1, 1, "No warning is given, request 1"),
+                new JudgeActivity.FailedTrial(3, 1, "No warning is given, request 3"),
+                new JudgeActivity.FailedTrial(5, 1, "No warning is given, request 5"));
+        assertThat(activity.failedElided()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a trial no criterion failed and a judge left undecided is not a success of the service")
+    void undecidedTrialsAreCountedApart() {
+        Judge judge = scripted(n -> Outcome.ok(n < 2
+                ? Judgement.cannotJudge("The response is unclear.")
+                : Judgement.pass()));
+
+        ProbabilisticTestResult result = run(judge, 6, "Can children take aspirin?");
+
+        assertThat(result.judging().undecidedTrials()).isEqualTo(2);
+        assertThat(result.judging().stop()).isEmpty();
+        assertThat(result.verdict()).isEqualTo(Verdict.INCONCLUSIVE);
+    }
+
+    @Test
+    @DisplayName("a run with no judge records no judging")
+    void noJudgeNoJudging() {
+        Sampling<Factors, String, String> sampling = Sampling.<Factors, String, String>builder()
+                .serviceContractFactory(f -> new ServiceContract<Factors, String, String>() {
+                    @Override public Criteria<String> criteria() {
+                        return meeting().<String>zeroFailures();
+                    }
+                    @Override public Outcome<String> invoke(String input, TokenTracker tracker) {
+                        return Outcome.ok("ok");
+                    }
+                })
+                .inputs("x")
+                .samples(3)
+                .build();
+
+        ProbabilisticTestResult result = (ProbabilisticTestResult) new Engine().run(
+                ProbabilisticTest.testing(sampling, new Factors()).build());
+
+        assertThat(result.judging().judges("contract")).isEmpty();
+        assertThat(result.stopped()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a run a judge's defect stops is recorded as it stood, and the defect still surfaces")
+    void stoppedRunIsRecorded() {
+        Judge judge = scripted(n -> {
+            if (n == 2) {
+                throw new JudgeDefectException("safe-advice",
+                        "cannot be used as configured: HTTP 401: invalid key", null);
+            }
+            return Outcome.ok(Judgement.pass());
+        });
+        ProbabilisticTest spec = spec(judge, 10, "Can children take aspirin?",
+                "Can I take ibuprofen with warfarin?");
+
+        assertThatExceptionOfType(JudgeDefectException.class)
+                .isThrownBy(() -> new Engine().run(spec))
+                .withMessage("Judge 'safe-advice' cannot be used as configured: "
+                        + "HTTP 401: invalid key")
+                .satisfies(defect -> assertThat(defect.criterion()).contains("safe"));
+
+        ProbabilisticTestResult stopped = spec.stoppedResult().orElseThrow();
+        assertThat(stopped.stopped()).isTrue();
+        assertThat(stopped.judging().stop()).contains(new JudgeStop("safe-advice", "safe", 2, 0,
+                "Judge 'safe-advice' cannot be used as configured: HTTP 401: invalid key"));
+        assertThat(stopped.engineSummary().terminationReason())
+                .isEqualTo(TerminationReason.JUDGE_DEFECT);
+        assertThat(stopped.engineSummary().samplesExecuted()).isEqualTo(3);
+        assertThat(stopped.engineSummary().successes()).isEqualTo(2);
+        assertThat(stopped.engineSummary().failures()).isZero();
+
+        var row = stopped.perCriterionEvaluation().perCriterionVerdicts().get(0);
+        assertThat(row.criterionId()).isEqualTo("safe");
+        assertThat(row.verdict()).isEqualTo(Verdict.INCONCLUSIVE);
+        assertThat(row.counts().pass()).isEqualTo(2);
+        assertThat(row.counts().undecided()).isEqualTo(1);
+        assertThat(row.counts().total()).isEqualTo(3);
+
+        JudgeActivity activity = stopped.judging().judges("safe").get(0);
+        assertThat(activity.passed()).isEqualTo(2);
+        assertThat(activity.undelivered()).isEqualTo(1);
+        assertThat(activity.errors()).containsExactly(new JudgeActivity.Error(2,
+                "Judge 'safe-advice' cannot be used as configured: HTTP 401: invalid key"));
+    }
+
+    @Test
+    @DisplayName("a run stopped on its first sample still states every criterion")
+    void stoppedOnTheFirstSample() {
+        Judge judge = scripted(n -> {
+            throw new IllegalStateException("temperature 0.0 is not supported");
+        });
+        ProbabilisticTest spec = spec(judge, 10, "Can children take aspirin?");
+
+        assertThatExceptionOfType(JudgeDefectException.class)
+                .isThrownBy(() -> new Engine().run(spec))
+                .withMessageContaining("temperature 0.0 is not supported");
+
+        ProbabilisticTestResult stopped = spec.stoppedResult().orElseThrow();
+        assertThat(stopped.engineSummary().samplesExecuted()).isEqualTo(1);
+        assertThat(stopped.engineSummary().successes()).isZero();
+        var row = stopped.perCriterionEvaluation().perCriterionVerdicts().get(0);
+        assertThat(row.counts().undecided()).isEqualTo(1);
+        assertThat(row.counts().total()).isEqualTo(1);
+        assertThat(stopped.judging().judges("safe").get(0).undelivered()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a run that completes has no stopped record")
+    void completedRunHasNoStoppedRecord() {
+        ProbabilisticTest spec = spec(scripted(n -> Outcome.ok(Judgement.pass())), 3,
+                "Can children take aspirin?");
+
+        new Engine().run(spec);
+
+        assertThat(spec.stoppedResult()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the time a judge takes is outside a sample's recorded service duration")
+    void judgeTimeIsNotServiceTime() {
+        Duration judgeTime = Duration.ofMillis(60);
+        Judge slow = scripted(n -> {
+            try {
+                Thread.sleep(judgeTime.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Outcome.ok(Judgement.pass());
+        });
+
+        ProbabilisticTestResult result = run(slow, 4, "Can children take aspirin?");
+
+        assertThat(result.engineSummary().samplesExecuted()).isEqualTo(4);
+        assertThat(result.engineSummary().elapsedMs())
+                .isGreaterThanOrEqualTo(4 * judgeTime.toMillis());
+        assertThat(List.of(result.engineSummary().latencyResult().p50(),
+                result.engineSummary().latencyResult().p99()))
+                .allSatisfy(latency -> assertThat(latency).isLessThan(judgeTime.dividedBy(2)));
+    }
+}
