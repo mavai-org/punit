@@ -318,7 +318,7 @@ public final class Engine {
             criterionCounts.computeIfAbsent(criterion, k -> new MutableCriterionCounts())
                     .undecided++;
             stop = new JudgeStop(defect.judge(), criterion, index, cycleIndexFor(index),
-                    defect.getMessage());
+                    defect.getMessage(), defect.status().orElse(org.mavai.punit.api.judge.JudgeFinding.NO_STATUS));
         }
 
         /** The judge's defect that stopped the run, when one did. */

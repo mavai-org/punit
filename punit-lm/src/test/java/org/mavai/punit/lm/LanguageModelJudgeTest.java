@@ -717,7 +717,9 @@ class LanguageModelJudgeTest {
                     .isInstanceOf(JudgeDefectException.class)
                     .hasMessageContaining("Judge 'safe-advice' cannot be used as configured")
                     .hasMessageContaining("HTTP " + status)
-                    .hasMessageContaining("no such model");
+                    .hasMessageContaining("no such model")
+                    .satisfies(defect -> assertThat(((JudgeDefectException) defect).status())
+                            .hasValue(status));
         }
 
         @ParameterizedTest(name = "HTTP {0}")

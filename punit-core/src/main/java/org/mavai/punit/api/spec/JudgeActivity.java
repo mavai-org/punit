@@ -130,7 +130,7 @@ public record JudgeActivity(
         boolean stated = errors.size() < CAP;
         List<Error> withStop = new ArrayList<>(errors);
         if (stated) {
-            withStop.add(new Error(stop.trial(), stop.detail()));
+            withStop.add(new Error(stop.trial(), stop.detail(), stop.httpStatus()));
         }
         return new JudgeActivity(judge, fingerprint, passed, failed, cannotJudge,
                 undelivered + 1, skipped, undeliveredByCause, withStop,

@@ -116,7 +116,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
                         + rejection.provider() + "' returned HTTP " + rejection.status()
                         + ". The run stops with no verdict — this is a fault in the test's own "
                         + "machinery, not a finding about the service. The provider said: "
-                        + rejection.said(), rejection);
+                        + rejection.said(), rejection).withStatus(rejection.status());
             }
             return answer(Outcome.fail(LanguageModelJudgeServiceType.NAME, "request-rejected",
                     "judge '" + name + "': provider '" + rejection.provider()

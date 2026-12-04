@@ -280,7 +280,7 @@ class JudgedVerdictRecordTest {
     void judgeDefect() throws Exception {
         Judge refused = judge(SAFE_ADVICE, FINGERPRINT, n -> {
             throw new JudgeDefectException(SAFE_ADVICE, "cannot be used as configured: HTTP 400: "
-                    + "temperature 0.0 is not supported by this model", null);
+                    + "temperature 0.0 is not supported by this model", null).withStatus(400);
         });
 
         Throwable thrown = catchThrowable(() -> PUnit.testing(
@@ -314,6 +314,7 @@ class JudgedVerdictRecordTest {
                 .containsEntry("failures", "0");
         assertThat(children(judge(parse(xml), "safe"), "error")).containsExactly(Map.of(
                 "trial", "0",
+                "status", "400",
                 "message", "Judge 'safe-advice' cannot be used as configured: HTTP 400: "
                         + "temperature 0.0 is not supported by this model"));
         assertThat(xml).doesNotContain("<statistics").doesNotContain("<functional");
