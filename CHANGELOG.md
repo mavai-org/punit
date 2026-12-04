@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   undelivered judgements by delivery cause, the first three failed
   requests and the judge's reasoning for the first three trials it failed,
   with the counts beyond. Standings rows state `cannot-judge` and
-  `judge-undelivered`. The token rows of `cost`, a judge's retries and a
-  budget's owner are not written yet.
+  `judge-undelivered`. A judge that retries states its `retries`, and a
+  failed request states the HTTP `status` of its last attempt. The token
+  rows of `cost` and a budget's owner are not written yet.
 - **A run stopped by a judge that cannot be used is recorded before the
   defect surfaces**: termination reason `JUDGE_DEFECT` naming the judge
   and what refused it, each criterion's counts so far, and no verdict
