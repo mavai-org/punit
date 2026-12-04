@@ -300,6 +300,9 @@ public final class VerdictXmlWriter {
         w.writeAttribute("cannot-judge", Integer.toString(judge.cannotJudge()));
         w.writeAttribute("undelivered", Integer.toString(judge.undelivered()));
         w.writeAttribute("skipped", Integer.toString(judge.skipped()));
+        if (judge.retrying()) {
+            w.writeAttribute("retries", Integer.toString(judge.retries()));
+        }
         if (judge.errorsElided() > 0) {
             w.writeAttribute("errors-elided", Integer.toString(judge.errorsElided()));
         }
@@ -315,6 +318,9 @@ public final class VerdictXmlWriter {
         for (JudgeActivity.Error error : judge.errors()) {
             w.writeStartElement("error");
             w.writeAttribute("trial", Integer.toString(error.trial()));
+            if (error.status().isPresent()) {
+                w.writeAttribute("status", Integer.toString(error.status().getAsInt()));
+            }
             w.writeAttribute("message", error.message());
             w.writeEndElement();
         }

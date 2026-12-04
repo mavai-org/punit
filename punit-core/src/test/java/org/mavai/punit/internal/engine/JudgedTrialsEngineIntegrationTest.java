@@ -15,6 +15,7 @@ import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
@@ -38,8 +39,8 @@ class JudgedTrialsEngineIntegrationTest {
             @Override public String fingerprint() {
                 return "scripted";
             }
-            @Override public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
-                return Outcome.ok(answer.get());
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                return JudgeAnswer.of(answer.get());
             }
         };
     }
@@ -148,8 +149,8 @@ class JudgedTrialsEngineIntegrationTest {
             @Override public String fingerprint() {
                 return "scripted";
             }
-            @Override public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
-                return byCall.apply(++calls[0]);
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                return JudgeAnswer.of(byCall.apply(++calls[0]));
             }
         };
     }

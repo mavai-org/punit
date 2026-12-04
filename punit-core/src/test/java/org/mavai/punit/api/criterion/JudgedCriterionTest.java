@@ -21,6 +21,7 @@ import org.mavai.punit.api.ServiceContractOutcome;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.judge.JudgeRequest;
@@ -66,9 +67,9 @@ class JudgedCriterionTest {
             return rubricUse;
         }
 
-        @Override public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
+        @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
             asked.add(request);
-            return script.apply(request);
+            return JudgeAnswer.of(script.apply(request));
         }
     }
 

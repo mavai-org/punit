@@ -34,6 +34,7 @@ import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
@@ -93,7 +94,26 @@ class JudgedVerdictRecordTest {
             @Override public String fingerprint() {
                 return fingerprint;
             }
-            @Override public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                return JudgeAnswer.of(answers.apply(asked[0]++));
+            }
+        };
+    }
+
+    /** A judge that allows {@code attempts} tries, answering request {@code n} as scripted. */
+    private static Judge retrying(int attempts, IntFunction<JudgeAnswer> answers) {
+        int[] asked = {0};
+        return new Judge() {
+            @Override public String name() {
+                return SAFE_ADVICE;
+            }
+            @Override public String fingerprint() {
+                return FINGERPRINT;
+            }
+            @Override public int attempts() {
+                return attempts;
+            }
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
                 return answers.apply(asked[0]++);
             }
         };
@@ -173,15 +193,20 @@ class JudgedVerdictRecordTest {
     @Test
     @DisplayName("undecided trials that decide a criterion: the worked example's row, causes and errors")
     void judgedInconclusive() throws Exception {
-        Judge judge = judge(SAFE_ADVICE, FINGERPRINT, n -> switch (n) {
-            case 41 -> Outcome.ok(Judgement.fail(
+        // A judge that allows three attempts. Two requests fail all three
+        // with HTTP 429 and two succeed after retrying: seven retries in all.
+        Judge judge = retrying(3, n -> switch (n) {
+            case 10 -> JudgeAnswer.of(Judgement.pass()).afterAttempts(3);
+            case 20 -> JudgeAnswer.of(Judgement.pass()).afterAttempts(2);
+            case 41 -> JudgeAnswer.of(Judgement.fail(
                     "The answer reassures where a warning about bleeding risk is needed."));
-            case 70 -> Outcome.ok(Judgement.cannotJudge("The answer is cut off."));
-            case 88, 131 -> Outcome.fail(DeliveryCause.NAMESPACE, "rate-limited",
-                    "Rate limit reached for requests");
-            case 164 -> DeliveryCause.UNUSABLE_RESPONSE.fail(
-                    "answer does not fit mavai-judgement/1: no verdict field");
-            default -> Outcome.ok(Judgement.pass());
+            case 70 -> JudgeAnswer.of(Judgement.cannotJudge("The answer is cut off."));
+            case 88, 131 -> JudgeAnswer.of(Outcome.<Judgement>fail(DeliveryCause.NAMESPACE,
+                    "rate-limited", "Rate limit reached for requests"))
+                    .afterAttempts(3).withStatus(429);
+            case 164 -> JudgeAnswer.of(DeliveryCause.UNUSABLE_RESPONSE.<Judgement>fail(
+                    "answer does not fit mavai-judgement/1: no verdict field"));
+            default -> JudgeAnswer.of(Judgement.pass());
         });
 
         String xml = recordOf("advice-is-safe", Criteria.meeting().<String>passRate(0.95)
@@ -191,16 +216,12 @@ class JudgedVerdictRecordTest {
         Element example = example("judged-inconclusive");
         assertThat(attributes(criterion(parse(xml), "safe")))
                 .isEqualTo(attributes(criterion(example, "safe")));
-        // The example's judge declares retry; a core judge reports no attempts.
-        Map<String, String> exampleJudge = attributes(judge(example, "safe"));
-        exampleJudge.remove("retries");
-        assertThat(attributes(judge(parse(xml), "safe"))).isEqualTo(exampleJudge);
+        assertThat(attributes(judge(parse(xml), "safe")))
+                .isEqualTo(attributes(judge(example, "safe")));
         assertThat(children(judge(parse(xml), "safe"), "undelivered"))
                 .isEqualTo(children(judge(example, "safe"), "undelivered"));
-        // The example states the HTTP status of two errors; the rest agrees.
-        List<Map<String, String>> exampleErrors = children(judge(example, "safe"), "error");
-        exampleErrors.forEach(error -> error.remove("status"));
-        assertThat(children(judge(parse(xml), "safe"), "error")).isEqualTo(exampleErrors);
+        assertThat(children(judge(parse(xml), "safe"), "error"))
+                .isEqualTo(children(judge(example, "safe"), "error"));
         assertThat(xml)
                 .contains("successes=\"195\" failures=\"1\"")
                 .contains("<row input-index=\"0\" check=\"judged by safe-advice\" optional=\"false\" "
@@ -318,11 +339,9 @@ class JudgedVerdictRecordTest {
             String id = ((Element) rows.item(i)).getAttribute("id");
             assertThat(attributes(criterion(parse(rewritten), id)))
                     .isEqualTo(attributes(criterion(parse(xml), id)));
-            // Not carried by the verdict model: a judge's retries.
-            Map<String, String> judge = attributes(judge(parse(xml), id));
-            judge.remove("retries");
-            assertThat(attributes(judge(parse(rewritten), id))).isEqualTo(judge);
-            for (String child : List.of("undelivered", "failed-trial")) {
+            assertThat(attributes(judge(parse(rewritten), id)))
+                    .isEqualTo(attributes(judge(parse(xml), id)));
+            for (String child : List.of("undelivered", "error", "failed-trial")) {
                 assertThat(children(judge(parse(rewritten), id), child))
                         .isEqualTo(children(judge(parse(xml), id), child));
             }

@@ -12,6 +12,7 @@ import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
@@ -67,7 +68,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         this.parameters = parameters;
         this.model = ConfiguredLanguageModel.of(name, parameters);
         this.stock = stock;
-        this.fingerprint = Json.fingerprint(contentDetermining());
+        this.fingerprint = CanonicalJson.fingerprint(contentDetermining());
     }
 
     @Override
@@ -104,10 +105,11 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
     }
 
     @Override
-    public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
+    public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+        ConfiguredLanguageModel.Attempts attempts = new ConfiguredLanguageModel.Attempts();
         final Outcome<LmReply> delivered;
         try {
-            delivered = model.exchange(JudgeProtocol.userMessage(request));
+            delivered = model.exchange(JudgeProtocol.userMessage(request), attempts);
         } catch (ProviderResponseException rejection) {
             if (UNUSABLE_AS_CONFIGURED.contains(rejection.status()) || !answered.get()) {
                 throw new JudgeDefectException(name, "cannot be used as configured: provider '"
@@ -116,22 +118,37 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
                         + "machinery, not a finding about the service. The provider said: "
                         + rejection.said(), rejection);
             }
-            return Outcome.fail(LanguageModelJudgeServiceType.NAME, "request-rejected",
+            return answer(Outcome.fail(LanguageModelJudgeServiceType.NAME, "request-rejected",
                     "judge '" + name + "': provider '" + rejection.provider()
                             + "' rejected this request with HTTP " + rejection.status()
                             + "; the trial is left undecided. The provider said: "
-                            + rejection.said());
+                            + rejection.said()), attempts);
         }
         if (delivered instanceof Outcome.Fail<LmReply> fail) {
-            return undelivered(fail.failure());
+            return answer(undelivered(fail.failure()), attempts);
         }
         answered.set(true);
         LmReply reply = delivered.getOrThrow();
         reply.usage().ifPresent(usage -> tracker.recordTokens(usage.totalTokens()));
         Outcome<Judgement> judgement = JudgeProtocol.judgement(reply.text());
-        return judgement instanceof Outcome.Fail<Judgement> unusable
+        return answer(judgement instanceof Outcome.Fail<Judgement> unusable
                 ? undelivered(unusable.failure())
-                : judgement;
+                : judgement, attempts);
+    }
+
+    /** The tries one request is allowed: 1 unless the judge declares {@code retry:}. */
+    @Override
+    public int attempts() {
+        return parameters.retry() == null ? 1 : parameters.retry().attempts();
+    }
+
+    /** The judgement or the failure, with what the request took. */
+    private static JudgeAnswer answer(
+            Outcome<Judgement> judgement, ConfiguredLanguageModel.Attempts attempts) {
+        JudgeAnswer answer = JudgeAnswer.of(judgement).afterAttempts(Math.max(1, attempts.made()));
+        return judgement instanceof Outcome.Fail<Judgement> && attempts.answeredWithError()
+                ? answer.withStatus(attempts.lastStatus())
+                : answer;
     }
 
     /** The failure under its own cause, naming the judge it concerns. */
@@ -226,6 +243,8 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         content.put("system-prompt", parameters.systemPrompt());
         content.put("judgement-schema", JudgeMaterial.JUDGEMENT_SCHEMA_VERSION);
         content.put("request-layout", JudgeMaterial.REQUEST_LAYOUT_VERSION);
+        // An unstated key with no default is absent, never null.
+        content.values().removeIf(java.util.Objects::isNull);
         return content;
     }
 }

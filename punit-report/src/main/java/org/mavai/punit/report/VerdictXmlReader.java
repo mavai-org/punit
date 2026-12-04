@@ -13,6 +13,7 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.mavai.punit.api.TestIntent;
+import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.TerminationReason;
@@ -267,7 +268,8 @@ public final class VerdictXmlReader {
                             Integer.parseInt(child.getAttribute("count")));
                     case "error" -> errors.add(new JudgeActivity.Error(
                             Integer.parseInt(child.getAttribute("trial")),
-                            child.getAttribute("message")));
+                            child.getAttribute("message"),
+                            optionalInt(child, "status").orElse(JudgeFinding.NO_STATUS)));
                     case "failed-trial" -> failedTrials.add(new JudgeActivity.FailedTrial(
                             Integer.parseInt(child.getAttribute("trial")),
                             optionalInt(child, "input-index").orElse(0),
@@ -287,7 +289,9 @@ public final class VerdictXmlReader {
                     errors,
                     optionalInt(j, "errors-elided").orElse(0),
                     failedTrials,
-                    optionalInt(j, "failed-elided").orElse(0)));
+                    optionalInt(j, "failed-elided").orElse(0),
+                    j.hasAttribute("retries"),
+                    optionalInt(j, "retries").orElse(0)));
         }
         return judges;
     }

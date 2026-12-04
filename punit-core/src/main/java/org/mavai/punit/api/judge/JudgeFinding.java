@@ -1,6 +1,7 @@
 package org.mavai.punit.api.judge;
 
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * What happened when a trial reached a judged check: which judge, and
@@ -9,9 +10,26 @@ import java.util.Objects;
  * @param judge the judge's name
  * @param kind how the judged check ended for this trial
  */
-public record JudgeFinding(String judge, Kind kind) {
+public record JudgeFinding(String judge, Kind kind, int attempts, int httpStatus) {
 
-    /** How a judged check ended for one trial. */
+    /** The {@link #httpStatus()} of a finding with no failed HTTP attempt. */
+    public static final int NO_STATUS = 0;
+
+    /** A finding from one attempt, or from none for a judge that was not asked. */
+    public JudgeFinding(String judge, Kind kind) {
+        this(judge, kind, kind == Kind.SKIPPED ? 0 : 1, NO_STATUS);
+    }
+
+    /** The HTTP status of the last failed attempt, where there was one. */
+    public OptionalInt status() {
+        return httpStatus == NO_STATUS ? OptionalInt.empty() : OptionalInt.of(httpStatus);
+    }
+
+    /** The attempts beyond the first. */
+    public int retries() {
+        return Math.max(0, attempts - 1);
+    }
+
     public enum Kind {
 
         /** The judge answered pass. */

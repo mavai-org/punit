@@ -1,6 +1,5 @@
 package org.mavai.punit.api.judge;
 
-import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.TokenTracker;
 
 /**
@@ -41,10 +40,19 @@ public interface Judge {
      * @param tracker the judge's own token account; a judge that has a
      *     cost records it here, never against the service under test
      * @return the judgement, or a failure when the judge delivered
-     *     nothing usable. A failure leaves the trial undecided; it is
-     *     never counted against the service
+     *     nothing usable, with the attempts the request took. A failure
+     *     leaves the trial undecided; it is never counted against the
+     *     service
      */
-    Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker);
+    JudgeAnswer judge(JudgeRequest request, TokenTracker tracker);
+
+    /**
+     * The attempts this judge allows one request: 1 unless it retries a
+     * failed delivery.
+     */
+    default int attempts() {
+        return 1;
+    }
 
     /**
      * Whether this judge's instructions read a rubric. The default

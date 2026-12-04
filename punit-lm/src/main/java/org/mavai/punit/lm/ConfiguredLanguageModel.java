@@ -150,19 +150,45 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
      * the programmatic api surfaces it whole.
      */
     public Outcome<org.mavai.punit.lm.api.LmReply> exchange(Object input) {
+        return exchange(input, new Attempts());
+    }
+
+    /**
+     * What one exchange took: the attempts made and, where the last
+     * failed attempt was answered with an error, its HTTP status.
+     */
+    static final class Attempts {
+
+        private final AtomicInteger made = new AtomicInteger();
+        private volatile int lastStatus;
+
+        int made() {
+            return made.get();
+        }
+
+        boolean answeredWithError() {
+            return lastStatus != 0;
+        }
+
+        int lastStatus() {
+            return lastStatus;
+        }
+    }
+
+    /** The full exchange, counted. */
+    Outcome<org.mavai.punit.lm.api.LmReply> exchange(Object input, Attempts attempts) {
         String body = Json.write(provider.body().build(parameters, model, input));
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint))
                 .timeout(deadline)
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         headers.forEach(builder::header);
         HttpRequest request = builder.build();
-        AtomicInteger attempts = new AtomicInteger();
         Outcome<String> delivered = retrier.execute(() -> {
-            attempts.incrementAndGet();
+            attempts.made.incrementAndGet();
             return BOUNDARY.call("language-model", () -> send(request));
         });
         if (delivered instanceof Outcome.Fail<String> fail) {
-            return undelivered(fail.failure(), attempts.get());
+            return undelivered(fail.failure(), attempts);
         }
         // A 2xx body that does not match the vendor's shape is still a
         // delivered response — counted as a failed sample with the
@@ -214,11 +240,12 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
      * The last attempt's failure in the delivery vocabulary — or, for a
      * rejection, the defect it is.
      */
-    private Outcome<org.mavai.punit.lm.api.LmReply> undelivered(Failure failure, int attempts) {
-        String after = attempts > 1 ? " (after " + attempts + " attempts)" : "";
+    private Outcome<org.mavai.punit.lm.api.LmReply> undelivered(Failure failure, Attempts attempts) {
+        String after = attempts.made() > 1 ? " (after " + attempts.made() + " attempts)" : "";
         Throwable thrown = failure.exception().orElseThrow();
         if (thrown instanceof AnsweredWithError answered) {
             int status = answered.statusCode();
+            attempts.lastStatus = status;
             String detail = Json.excerpt(answered.body, 200);
             String said = detail.isEmpty() ? "" : " — " + detail;
             if (status == TOO_MANY_REQUESTS) {

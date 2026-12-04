@@ -16,7 +16,7 @@ class JudgeTextRendererTest {
     @DisplayName("a judge is disclosed with its fingerprint and its five counts")
     void fingerprintAndCounts() {
         JudgeActivity judge = new JudgeActivity("safe-advice", "9c1e4a70b2d5",
-                198, 0, 0, 0, 2, Map.of(), List.of(), 0, List.of(), 0);
+                198, 0, 0, 0, 2, Map.of(), List.of(), 0, List.of(), 0, false, 0);
 
         assertThat(JudgeTextRenderer.render("safe", List.of(judge))).containsExactly(
                 "criterion 'safe' · judge 'safe-advice' (fingerprint 9c1e4a70b2d5): "
@@ -30,7 +30,7 @@ class JudgeTextRendererTest {
                 190, 4, 1, 5, 0,
                 Map.of("unusable-response", 1, "server-error", 4),
                 List.of(new JudgeActivity.Error(88, "HTTP 503")), 4,
-                List.of(new JudgeActivity.FailedTrial(41, 0, "No warning is given.")), 3);
+                List.of(new JudgeActivity.FailedTrial(41, 0, "No warning is given.")), 3, false, 0);
 
         assertThat(JudgeTextRenderer.render("safe", List.of(judge))).containsExactly(
                 "criterion 'safe' · judge 'safe-advice' (fingerprint 9c1e4a70b2d5): "

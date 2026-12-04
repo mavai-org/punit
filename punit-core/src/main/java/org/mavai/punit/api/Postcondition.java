@@ -10,6 +10,7 @@ import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.RubricSource;
 import org.mavai.punit.api.criterion.ValueMatcher;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.judge.JudgeRequest;
@@ -406,33 +407,38 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
                     request = request.withRubric(text.get());
                 }
             }
-            Outcome<Judgement> answer;
+            JudgeAnswer answered;
             try {
-                answer = judge.judge(request, trial.trackerFor(judge));
+                answered = judge.judge(request, trial.trackerFor(judge));
             } catch (JudgeDefectException stated) {
                 throw stated;
             } catch (RuntimeException e) {
                 throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
             }
-            if (answer == null) {
-                throw new JudgeDefectException(judge.name(), "returned no outcome", null);
+            if (answered == null) {
+                throw new JudgeDefectException(judge.name(), "returned no answer", null);
             }
-            return switch (answer) {
+            return switch (answered.judgement()) {
                 case Outcome.Fail<Judgement> undelivered -> PostconditionResult.judged(
                         description, undelivered, required,
-                        new JudgeFinding(judge.name(), JudgeFinding.Kind.UNDELIVERED));
+                        finding(JudgeFinding.Kind.UNDELIVERED, answered));
                 case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
                     case Judgement.Pass pass -> PostconditionResult.judged(
                             description, Outcome.ok(), required,
-                            new JudgeFinding(judge.name(), JudgeFinding.Kind.PASSED));
+                            finding(JudgeFinding.Kind.PASSED, answered));
                     case Judgement.Fail fail -> PostconditionResult.judged(
                             description, Outcome.fail(description, fail.explanation()), required,
-                            new JudgeFinding(judge.name(), JudgeFinding.Kind.FAILED));
+                            finding(JudgeFinding.Kind.FAILED, answered));
                     case Judgement.CannotJudge cannot -> PostconditionResult.judged(
                             description, Outcome.fail(description, cannot.explanation()), required,
-                            new JudgeFinding(judge.name(), JudgeFinding.Kind.CANNOT_JUDGE));
+                            finding(JudgeFinding.Kind.CANNOT_JUDGE, answered));
                 };
             };
+        }
+
+        private JudgeFinding finding(JudgeFinding.Kind kind, JudgeAnswer answered) {
+            return new JudgeFinding(judge.name(), kind, answered.attempts(),
+                    answered.status().orElse(JudgeFinding.NO_STATUS));
         }
 
         /** The result for a trial in which the judge was not asked. */

@@ -43,6 +43,9 @@ import org.mavai.punit.api.judge.JudgeFinding;
  * @param errorsElided how many more there were
  * @param failedTrials the first trials it failed, in trial order
  * @param failedElided how many more there were
+ * @param retrying whether the judge retries a failed delivery
+ * @param retries the attempts beyond the first that its requests took
+ *     in all; always 0 for a judge that does not retry
  */
 public record JudgeActivity(
         String judge,
@@ -56,7 +59,9 @@ public record JudgeActivity(
         List<Error> errors,
         int errorsElided,
         List<FailedTrial> failedTrials,
-        int failedElided) {
+        int failedElided,
+        boolean retrying,
+        int retries) {
 
     /** How many errors, and how many failed trials, a record states in full. */
     public static final int CAP = 3;
@@ -67,7 +72,19 @@ public record JudgeActivity(
      * @param trial the trial's position in the run, from zero
      * @param message what went wrong
      */
-    public record Error(int trial, String message) {
+    public record Error(int trial, String message, int httpStatus) {
+
+        /** An error with no HTTP status: nothing was answered. */
+        public Error(int trial, String message) {
+            this(trial, message, JudgeFinding.NO_STATUS);
+        }
+
+        /** The HTTP status the judge's provider answered with, where there was one. */
+        public java.util.OptionalInt status() {
+            return httpStatus == JudgeFinding.NO_STATUS
+                    ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(httpStatus);
+        }
+
 
         public Error {
             Objects.requireNonNull(message, "message");
@@ -117,7 +134,8 @@ public record JudgeActivity(
         }
         return new JudgeActivity(judge, fingerprint, passed, failed, cannotJudge,
                 undelivered + 1, skipped, undeliveredByCause, withStop,
-                stated ? errorsElided : errorsElided + 1, failedTrials, failedElided);
+                stated ? errorsElided : errorsElided + 1, failedTrials, failedElided,
+                retrying, retries);
     }
 
     /**
@@ -127,7 +145,8 @@ public record JudgeActivity(
     public static List<JudgeActivity> of(Criterion<?> criterion, SampleSummary<?> summary) {
         Map<String, Tally> tallies = new LinkedHashMap<>();
         for (Judge judge : criterion.judges()) {
-            tallies.computeIfAbsent(judge.name(), name -> new Tally(judge.fingerprint()));
+            tallies.computeIfAbsent(judge.name(),
+                    name -> new Tally(judge.fingerprint(), judge.attempts() > 1));
         }
         if (tallies.isEmpty()) {
             return List.of();
@@ -167,6 +186,7 @@ public record JudgeActivity(
             if (tally == null) {
                 continue;
             }
+            tally.retries += finding.retries();
             switch (finding.kind()) {
                 case PASSED -> tally.passed++;
                 case FAILED -> {
@@ -177,7 +197,8 @@ public record JudgeActivity(
                 case CANNOT_JUDGE -> tally.cannotJudge++;
                 case UNDELIVERED -> {
                     tally.undelivered++;
-                    tally.errors.add(new Error(ordinal, check.failureReason().orElse("")));
+                    tally.errors.add(new Error(ordinal, check.failureReason().orElse(""),
+                            finding.httpStatus()));
                     if (check.outcome() instanceof Outcome.Fail<?> fail
                             && DeliveryCause.NAMESPACE.equals(fail.failure().id().namespace())) {
                         tally.byCause.merge(fail.failure().id().name(), 1, Integer::sum);
@@ -190,6 +211,8 @@ public record JudgeActivity(
 
     private static final class Tally {
         final String fingerprint;
+        final boolean retrying;
+        int retries;
         int passed;
         int failed;
         int cannotJudge;
@@ -199,8 +222,9 @@ public record JudgeActivity(
         final List<Error> errors = new ArrayList<>();
         final List<FailedTrial> failedTrials = new ArrayList<>();
 
-        Tally(String fingerprint) {
+        Tally(String fingerprint, boolean retrying) {
             this.fingerprint = fingerprint;
+            this.retrying = retrying;
         }
 
         JudgeActivity toActivity(String judge) {
@@ -209,7 +233,8 @@ public record JudgeActivity(
                     errors.subList(0, Math.min(CAP, errors.size())),
                     Math.max(0, errors.size() - CAP),
                     failedTrials.subList(0, Math.min(CAP, failedTrials.size())),
-                    Math.max(0, failedTrials.size() - CAP));
+                    Math.max(0, failedTrials.size() - CAP),
+                    retrying, retrying ? retries : 0);
         }
     }
 }

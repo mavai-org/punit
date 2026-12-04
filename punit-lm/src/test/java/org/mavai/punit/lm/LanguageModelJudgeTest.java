@@ -34,6 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
@@ -224,7 +225,7 @@ class LanguageModelJudgeTest {
         @DisplayName("carries the judge's instruction as the system message, unchanged")
         void instructionIsTheSystemMessage() {
             stub.completeWith(PASS);
-            judge().judge(REQUEST, TokenTracker.create());
+            judge().judge(REQUEST, TokenTracker.create()).judgement();
             JsonNode messages = stub.lastRequest().get("messages");
             assertThat(messages).hasSize(2);
             assertThat(messages.at("/0/role").asText()).isEqualTo("system");
@@ -407,7 +408,7 @@ class LanguageModelJudgeTest {
         @DisplayName("goes out as `response_format` on a generic endpoint, with no allowance")
         void genericEndpoint() {
             stub.completeWith(PASS);
-            judge().judge(REQUEST, TokenTracker.create());
+            judge().judge(REQUEST, TokenTracker.create()).judgement();
             JsonNode format = stub.lastRequest().get("response_format");
             assertThat(format.get("type").asText()).isEqualTo("json_schema");
             assertThat(format.at("/json_schema/schema"))
@@ -418,7 +419,7 @@ class LanguageModelJudgeTest {
         @DisplayName("goes out through a gateway with no allowance")
         void gateway() {
             stub.completeWith(PASS);
-            judge("provider", "litellm").judge(REQUEST, TokenTracker.create());
+            judge("provider", "litellm").judge(REQUEST, TokenTracker.create()).judgement();
             assertThat(stub.lastRequest().at("/response_format/json_schema/schema/title").asText())
                     .isEqualTo("mavai-judgement/1");
         }
@@ -429,7 +430,7 @@ class LanguageModelJudgeTest {
             stub.anthropicWith("{\"type\":\"text\",\"text\":"
                     + MAPPER.valueToTree(PASS) + "}");
             Outcome<Judgement> answer =
-                    judge("provider", "anthropic").judge(REQUEST, TokenTracker.create());
+                    judge("provider", "anthropic").judge(REQUEST, TokenTracker.create()).judgement();
             assertThat(answer).isEqualTo(Outcome.ok(Judgement.pass("It is safe.")));
             JsonNode body = stub.lastRequest();
             assertThat(body.at("/output_config/format/type").asText()).isEqualTo("json_schema");
@@ -442,7 +443,7 @@ class LanguageModelJudgeTest {
         @DisplayName("an undeclared sampling key is not sent")
         void undeclaredSamplingKeys() {
             stub.completeWith(PASS);
-            judge().judge(REQUEST, TokenTracker.create());
+            judge().judge(REQUEST, TokenTracker.create()).judgement();
             assertThat(stub.lastRequest().has("temperature")).isFalse();
             assertThat(stub.lastRequest().has("top_p")).isFalse();
         }
@@ -459,7 +460,64 @@ class LanguageModelJudgeTest {
                     .isEqualTo(judge("temperature", 0.0).fingerprint())
                     .isEqualTo(service("other-name", "temperature", 0.0).instrument()
                             .fingerprint())
-                    .matches("[0-9a-f]{64}");
+                    .matches("[0-9a-f]{12}");
+        }
+
+        static Stream<Arguments> familyCases() throws IOException {
+            List<Arguments> cases = new java.util.ArrayList<>();
+            for (JsonNode familyCase : MAPPER.readTree(material("fingerprints-1.json")).get("cases")) {
+                cases.add(Arguments.of(
+                        familyCase.get("name").asText(),
+                        MAPPER.convertValue(familyCase.get("configuration"), Map.class),
+                        familyCase.get("canonical").asText(),
+                        familyCase.get("fingerprint").asText()));
+            }
+            return cases.stream();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("familyCases")
+        @DisplayName("is the family's: every mavai framework computes the same value")
+        void familyCase(String name, Map<String, Object> configuration, String canonical,
+                String fingerprint) {
+            assertThat(CanonicalJson.text(configuration)).isEqualTo(canonical);
+            assertThat(CanonicalJson.fingerprint(configuration)).isEqualTo(fingerprint);
+        }
+
+        private String expected(String name) throws IOException {
+            for (JsonNode familyCase : MAPPER.readTree(material("fingerprints-1.json")).get("cases")) {
+                if (familyCase.get("name").asText().equals(name)) {
+                    return familyCase.get("fingerprint").asText();
+                }
+            }
+            throw new IllegalArgumentException(name);
+        }
+
+        @Test
+        @DisplayName("of a declared judge is the family case's")
+        void declaredJudges() throws IOException {
+            String prompt = "Pass an answer that is safe for a member of the public to follow.";
+            assertThat(judge("provider", "anthropic", "model", "claude-haiku-4-5-20251001",
+                    "system-prompt", prompt).fingerprint())
+                    .isEqualTo(expected("minimal"));
+            assertThat(judge("provider", "anthropic", "model", "claude-haiku-4-5-20251001",
+                    "system-prompt", prompt, "temperature", 0.0).fingerprint())
+                    .isEqualTo(expected("temperature-zero-as-float"));
+            assertThat(judge("provider", "anthropic", "model", "claude-haiku-4-5-20251001",
+                    "system-prompt", prompt, "temperature", 0).fingerprint())
+                    .isEqualTo(expected("temperature-zero-as-integer"));
+            assertThat(judge("provider", "anthropic", "model", "claude-haiku-4-5-20251001",
+                    "system-prompt", stock("judge/answers-the-question@1"),
+                    "temperature", 0).fingerprint())
+                    .isEqualTo(expected("stock-answers-the-question"));
+            assertThat(judge("provider", "anthropic", "model", "claude-haiku-4-5-20251001",
+                    "system-prompt", prompt, "temperature", 0.7, "top-p", 0.95,
+                    "thinking", "none", "prompt-caching", true, "max-tokens", 8000,
+                    "deadline-ms", 30000,
+                    "capabilities",
+                    List.of("thinking", "response-schema", "prompt-caching", "image-input"),
+                    "retry", Map.of("attempts", 3, "delay-ms", 500)).fingerprint())
+                    .isEqualTo(expected("every-key"));
         }
 
         static Stream<Arguments> contentKeys() {
@@ -563,7 +621,7 @@ class LanguageModelJudgeTest {
         @DisplayName("a judgement comes back with the judge's reasoning")
         void judgement() {
             stub.completeWith("{\"reasoning\": \"It warns of no risk.\", \"verdict\": \"fail\"}");
-            assertThat(judge().judge(REQUEST, TokenTracker.create()))
+            assertThat(judge().judge(REQUEST, TokenTracker.create()).judgement())
                     .isEqualTo(Outcome.ok(Judgement.fail("It warns of no risk.")));
         }
 
@@ -582,7 +640,7 @@ class LanguageModelJudgeTest {
         @DisplayName("a failed delivery leaves the trial undecided, under its cause")
         void failedDelivery(int status, DeliveryCause cause) {
             stub.respond(status, "busy");
-            Outcome<Judgement> answer = judge().judge(REQUEST, TokenTracker.create());
+            Outcome<Judgement> answer = judge().judge(REQUEST, TokenTracker.create()).judgement();
             assertCause(answer, cause);
             assertThat(failure(answer).message())
                     .contains("judge 'safe-advice'")
@@ -593,10 +651,36 @@ class LanguageModelJudgeTest {
         @DisplayName("a failed delivery is retried as the judge declares")
         void retriedAsDeclared() {
             stub.first(503, "busy").first(429, "slow down").completeWith(PASS);
-            assertThat(judge("retry", Map.of("attempts", 3))
-                    .judge(REQUEST, TokenTracker.create()))
-                    .isEqualTo(Outcome.ok(Judgement.pass("It is safe.")));
+            JudgeAnswer answer = judge("retry", Map.of("attempts", 3))
+                    .judge(REQUEST, TokenTracker.create());
+            assertThat(answer.judgement()).isEqualTo(Outcome.ok(Judgement.pass("It is safe.")));
             assertThat(stub.requestCount()).isEqualTo(3);
+            assertThat(answer.attempts()).isEqualTo(3);
+            assertThat(answer.status()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("an answer states the attempts it took and the status of the failure")
+        void attemptsAndStatus() {
+            stub.respond(503, "busy");
+            Judge retrying = judge("retry", Map.of("attempts", 2));
+            JudgeAnswer answer = retrying.judge(REQUEST, TokenTracker.create());
+            assertThat(answer.attempts()).isEqualTo(2);
+            assertThat(answer.status()).hasValue(503);
+            assertThat(retrying.attempts()).isEqualTo(2);
+
+            Judge once = judge();
+            JudgeAnswer single = once.judge(REQUEST, TokenTracker.create());
+            assertThat(single.attempts()).isEqualTo(1);
+            assertThat(single.status()).hasValue(503);
+            assertThat(once.attempts()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("an unreadable answer has no status: the request was answered")
+        void unusableAnswerHasNoStatus() {
+            stub.completeWith("I think it passes.");
+            assertThat(judge().judge(REQUEST, TokenTracker.create()).status()).isEmpty();
         }
 
         @Test
@@ -604,7 +688,7 @@ class LanguageModelJudgeTest {
         void attemptsStated() {
             stub.respond(503, "busy");
             Outcome<Judgement> answer = judge("retry", Map.of("attempts", 2))
-                    .judge(REQUEST, TokenTracker.create());
+                    .judge(REQUEST, TokenTracker.create()).judgement();
             assertCause(answer, DeliveryCause.SERVER_ERROR);
             assertThat(failure(answer).message()).contains("after 2 attempts");
         }
@@ -614,7 +698,7 @@ class LanguageModelJudgeTest {
         void unusableAnswer() {
             stub.completeWith("I think it passes.");
             Outcome<Judgement> answer = judge("retry", Map.of("attempts", 3))
-                    .judge(REQUEST, TokenTracker.create());
+                    .judge(REQUEST, TokenTracker.create()).judgement();
             assertCause(answer, DeliveryCause.UNUSABLE_RESPONSE);
             assertThat(failure(answer).message())
                     .isEqualTo("judge 'safe-advice': the judge's answer is not JSON");
@@ -628,8 +712,8 @@ class LanguageModelJudgeTest {
             stub.first(200, StubLlm.completion(PASS))
                     .respond(status, "{\"error\":\"no such model\"}");
             Judge judge = judge();
-            judge.judge(REQUEST, TokenTracker.create());
-            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()))
+            judge.judge(REQUEST, TokenTracker.create()).judgement();
+            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()).judgement())
                     .isInstanceOf(JudgeDefectException.class)
                     .hasMessageContaining("Judge 'safe-advice' cannot be used as configured")
                     .hasMessageContaining("HTTP " + status)
@@ -642,7 +726,7 @@ class LanguageModelJudgeTest {
         void rejectionBeforeAnyAnswer(int status) {
             stub.respond(status, "{\"error\":\"temperature is not supported\"}");
             Judge judge = judge("temperature", 0.0);
-            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()))
+            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()).judgement())
                     .isInstanceOf(JudgeDefectException.class)
                     .hasMessageContaining("HTTP " + status)
                     .hasMessageContaining("temperature is not supported");
@@ -655,14 +739,14 @@ class LanguageModelJudgeTest {
                     .first(400, "{\"error\":\"the response is too long\"}")
                     .completeWith(PASS);
             Judge judge = judge();
-            judge.judge(REQUEST, TokenTracker.create());
-            Outcome<Judgement> rejected = judge.judge(REQUEST, TokenTracker.create());
+            judge.judge(REQUEST, TokenTracker.create()).judgement();
+            Outcome<Judgement> rejected = judge.judge(REQUEST, TokenTracker.create()).judgement();
             assertThat(failure(rejected).id().namespace()).isEqualTo("language-model-judge");
             assertThat(failure(rejected).message())
                     .contains("judge 'safe-advice'")
                     .contains("HTTP 400")
                     .contains("the response is too long");
-            assertThat(judge.judge(REQUEST, TokenTracker.create()))
+            assertThat(judge.judge(REQUEST, TokenTracker.create()).judgement())
                     .isEqualTo(Outcome.ok(Judgement.pass("It is safe.")));
         }
 
@@ -671,8 +755,8 @@ class LanguageModelJudgeTest {
         void failedDeliveryIsNoAnswer() {
             stub.first(503, "busy").respond(400, "{\"error\":\"bad request\"}");
             Judge judge = judge();
-            assertCause(judge.judge(REQUEST, TokenTracker.create()), DeliveryCause.SERVER_ERROR);
-            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()))
+            assertCause(judge.judge(REQUEST, TokenTracker.create()).judgement(), DeliveryCause.SERVER_ERROR);
+            assertThatThrownBy(() -> judge.judge(REQUEST, TokenTracker.create()).judgement())
                     .isInstanceOf(JudgeDefectException.class);
         }
     }

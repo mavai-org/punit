@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
 import org.mavai.punit.api.judge.RubricUse;
@@ -59,16 +60,16 @@ public class ScriptedJudgeServiceType implements ServiceType {
                 return rubricUse;
             }
 
-            @Override public Outcome<Judgement> judge(JudgeRequest request, TokenTracker tracker) {
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
                 synchronized (ASKED) {
                     ASKED.add(serviceName + "|" + request.input() + "|" + request.response()
                             + "|" + request.rubric().orElse(""));
                 }
                 if (request.response().contains(cannotJudgeWhen)) {
-                    return Outcome.ok(Judgement.cannotJudge("the response is unclear"));
+                    return JudgeAnswer.of(Judgement.cannotJudge("the response is unclear"));
                 }
                 String needed = request.rubric().orElse(passWhen);
-                return Outcome.ok(request.response().contains(needed)
+                return JudgeAnswer.of(request.response().contains(needed)
                         ? Judgement.pass()
                         : Judgement.fail("the response lacks '" + needed + "'"));
             }
