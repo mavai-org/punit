@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A judge's user message can be the author's own.** By default a judge
+  is sent a fixed text and one JSON object of the input, the response and
+  the rubric. `request-template:` on a `language-model-judge`, inline or
+  `{ file: <path> }`, is sent in its place, with `{{input}}`,
+  `{{response}}` and `{{rubric}}` replaced exactly and once.
+  `{{response}}` is required; any other `{{` is refused at load unless
+  written `\{{`; a template with no `{{rubric}}` makes a judge that reads
+  no rubric; the key cannot stand beside a stock instruction. The
+  template's text is part of the judge's fingerprint in place of the
+  default layout's version, so a changed template is a changed judge.
 - **A judge under test takes named values.** Each input of a contract
   whose `service:` is a judge is an entry naming what a judge is sent:
   `input:`, `response:` and an optional `rubric:`, each a string. A

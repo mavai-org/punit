@@ -57,18 +57,23 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
     private final LanguageModelParameters parameters;
     private final ConfiguredLanguageModel model;
     private final StockInstruction stock;
+    private final JudgeRequestTemplate template;
     private final String fingerprint;
     private final AtomicBoolean answered = new AtomicBoolean();
 
     /**
      * @param stock the stock instruction the system prompt was resolved
      *     from; {@code null} for the author's own instruction
+     * @param template the judge's own user message; {@code null} for a
+     *     judge sent the default layout
      */
-    LanguageModelJudge(String name, LanguageModelParameters parameters, StockInstruction stock) {
+    LanguageModelJudge(String name, LanguageModelParameters parameters, StockInstruction stock,
+            JudgeRequestTemplate template) {
         this.name = name;
         this.parameters = parameters;
         this.model = ConfiguredLanguageModel.of(name, parameters);
         this.stock = stock;
+        this.template = template;
         this.fingerprint = CanonicalJson.fingerprint(contentDetermining());
     }
 
@@ -88,7 +93,9 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
      * {@code prompt-caching}, {@code max-tokens}, {@code capabilities},
      * {@code deadline-ms}, the resolved instruction text (a stock text
      * included), the judgement schema's version and the request
-     * layout's version.
+     * layout's version. A judge with its own request template has the
+     * template's text in place of the layout's version: the template
+     * is what the judge is sent.
      *
      * <p>What only decides whether a judgement <em>arrives</em> is left
      * out: the retry policy changes how many judgements arrive and
@@ -102,7 +109,16 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
 
     @Override
     public RubricUse rubricUse() {
+        if (template != null) {
+            // A rubric the template cannot place would be dropped unsent.
+            return template.readsRubric() ? RubricUse.UNSTATED : RubricUse.NONE;
+        }
         return stock == null ? RubricUse.UNSTATED : stock.rubricUse();
+    }
+
+    /** The user message: the judge's own template's, or the default layout's. */
+    private String userMessage(JudgeRequest request) {
+        return template == null ? JudgeProtocol.userMessage(request) : template.render(request);
     }
 
     @Override
@@ -110,7 +126,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         ConfiguredLanguageModel.Attempts attempts = new ConfiguredLanguageModel.Attempts();
         final Outcome<LmReply> delivered;
         try {
-            delivered = model.exchange(JudgeProtocol.userMessage(request), attempts);
+            delivered = model.exchange(userMessage(request), attempts);
         } catch (ProviderResponseException rejection) {
             if (UNUSABLE_AS_CONFIGURED.contains(rejection.status()) || !answered.get()) {
                 throw new JudgeDefectException(name, "cannot be used as configured: provider '"
@@ -160,12 +176,12 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
 
     @Override
     public Outcome<String> invoke(Object input) {
-        return model.invoke(JudgeProtocol.userMessage(request(input)));
+        return model.invoke(userMessage(request(input)));
     }
 
     @Override
     public Outcome<String> invoke(Object input, LongConsumer tokenSink) {
-        return model.invoke(JudgeProtocol.userMessage(request(input)), tokenSink);
+        return model.invoke(userMessage(request(input)), tokenSink);
     }
 
     /** A judge under test takes judged exchanges only, so the gate is the input's type. */
@@ -187,7 +203,11 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         // a per-service declaration to fingerprint.
         entries.remove("responseSchemaFingerprint");
         entries.put("judgementSchema", JudgeMaterial.JUDGEMENT_SCHEMA_VERSION);
-        entries.put("requestLayout", JudgeMaterial.REQUEST_LAYOUT_VERSION);
+        if (template == null) {
+            entries.put("requestLayout", JudgeMaterial.REQUEST_LAYOUT_VERSION);
+        } else {
+            entries.put("requestTemplate", template.text());
+        }
         if (stock != null) {
             entries.put("stockInstruction", stock.identifier());
         }
@@ -219,6 +239,12 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
                     + "of its inputs must name what the judge is sent, as an entry with "
                     + "`input:`, `response:` and an optional `rubric:`");
         }
+        if (exchange.rubric().isPresent() && template != null && !template.readsRubric()) {
+            throw new ContractConfigurationException("service '" + name + "' declares a "
+                    + "`request-template:` with no `{{rubric}}` placeholder, so it takes no "
+                    + "rubric, and an input gives it one — remove the `rubric:`, or add "
+                    + "`{{rubric}}` to the template");
+        }
         JudgeRequest request = JudgeRequest.of(exchange.input(), exchange.response());
         return exchange.rubric().map(request::withRubric).orElse(request);
     }
@@ -240,7 +266,9 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         content.put("deadline-ms", parameters.deadlineMs());
         content.put("system-prompt", parameters.systemPrompt());
         content.put("judgement-schema", JudgeMaterial.JUDGEMENT_SCHEMA_VERSION);
-        content.put("request-layout", JudgeMaterial.REQUEST_LAYOUT_VERSION);
+        content.put("request-layout",
+                template == null ? JudgeMaterial.REQUEST_LAYOUT_VERSION : null);
+        content.put(JudgeRequestTemplate.KEY, template == null ? null : template.text());
         // An unstated key with no default is absent, never null.
         content.values().removeIf(java.util.Objects::isNull);
         return content;

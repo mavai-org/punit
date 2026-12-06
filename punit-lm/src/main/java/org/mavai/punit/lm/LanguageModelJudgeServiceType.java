@@ -26,6 +26,10 @@ import org.mavai.punit.lm.providers.Providers;
  * <p>Its {@code system-prompt} states the question the judge answers:
  * inline, as {@code {file: <path>}}, or as a stock instruction shipped
  * with the framework, {@code {stock: judge/<name>@<version>}}.
+ *
+ * <p>Its optional {@code request-template} is the judge's own user
+ * message, sent in place of the default layout
+ * ({@link JudgeRequestTemplate}).
  */
 public final class LanguageModelJudgeServiceType implements ServiceType {
 
@@ -41,14 +45,15 @@ public final class LanguageModelJudgeServiceType implements ServiceType {
 
     @Override
     public List<String> fileValueKeys() {
-        return List.of("system-prompt");
+        return List.of("system-prompt", JudgeRequestTemplate.KEY);
     }
 
     @Override
     public ConfiguredService configure(String serviceName, Map<String, Object> configuration) {
         Declared declared = declared(serviceName, configuration);
         LanguageModelServiceType.refuseUnhonoured(serviceName, declared.parameters());
-        return new LanguageModelJudge(serviceName, declared.parameters(), declared.stock());
+        return new LanguageModelJudge(serviceName, declared.parameters(), declared.stock(),
+                declared.template());
     }
 
     @Override
@@ -57,16 +62,19 @@ public final class LanguageModelJudgeServiceType implements ServiceType {
         List<String> notes = new ArrayList<>();
         LanguageModelParameters parameters =
                 LanguageModelServiceType.degraded(serviceName, declared.parameters(), notes);
-        return new ExplorePoint(new LanguageModelJudge(serviceName, parameters, declared.stock()),
+        return new ExplorePoint(new LanguageModelJudge(serviceName, parameters, declared.stock(),
+                declared.template()),
                 notes.isEmpty() ? null : String.join("; ", notes));
     }
 
     /**
      * A judge's validated configuration: the language-model parameters
      * with the system prompt resolved to text and the response schema
-     * fixed, and the stock instruction the prompt came from, if any.
+     * fixed, the stock instruction the prompt came from, if any, and
+     * the judge's own request template, if it declares one.
      */
-    private record Declared(LanguageModelParameters parameters, StockInstruction stock) {}
+    private record Declared(LanguageModelParameters parameters, StockInstruction stock,
+            JudgeRequestTemplate template) {}
 
     private static Declared declared(String serviceName, Map<String, Object> configuration) {
         if (configuration.containsKey("response-schema")) {
@@ -86,6 +94,11 @@ public final class LanguageModelJudgeServiceType implements ServiceType {
                     + "`{file: <path>}`, or as a stock instruction "
                     + "`{stock: judge/<name>@<version>}`");
         }
+        JudgeRequestTemplate template = requestTemplate(serviceName, configuration, stock);
+        if (template != null) {
+            configuration = new LinkedHashMap<>(configuration);
+            configuration.remove(JudgeRequestTemplate.KEY);
+        }
         LanguageModelParameters parameters =
                 ParameterValidation.validated(NAME, serviceName, configuration)
                         .withResponseSchema(JudgeMaterial.judgementSchema());
@@ -96,7 +109,32 @@ public final class LanguageModelJudgeServiceType implements ServiceType {
                     + "as one — choose a provider that supports structured output for the "
                     + "judge");
         }
-        return new Declared(parameters, stock);
+        return new Declared(parameters, stock, template);
+    }
+
+    /** The judge's own user message, when it declares one, checked at load. */
+    private static JudgeRequestTemplate requestTemplate(
+            String serviceName, Map<String, Object> configuration, StockInstruction stock) {
+        if (!configuration.containsKey(JudgeRequestTemplate.KEY)) {
+            return null;
+        }
+        if (!(configuration.get(JudgeRequestTemplate.KEY) instanceof String text)
+                || text.isEmpty()) {
+            throw ParameterValidation.fail(serviceName, "`" + JudgeRequestTemplate.KEY + ":` is "
+                    + "the judge's user message, inline or as `{file: <path>}`, and cannot be "
+                    + "empty");
+        }
+        if (stock != null) {
+            throw ParameterValidation.fail(serviceName, "`" + JudgeRequestTemplate.KEY + ":` "
+                    + "cannot stand beside the stock instruction `" + stock.identifier()
+                    + "` — a stock instruction is written against the default request; write "
+                    + "the judge's own `system-prompt:` to use a template");
+        }
+        JudgeRequestTemplate.refusal(text).ifPresent(reason -> {
+            throw ParameterValidation.fail(serviceName, "`" + JudgeRequestTemplate.KEY
+                    + ":` is refused: " + reason);
+        });
+        return JudgeRequestTemplate.of(text);
     }
 
     /** The stock instruction a {@code {stock: <identifier>}} prompt names. */
