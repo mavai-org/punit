@@ -80,6 +80,7 @@ public final class ContractChecker {
                     warning -> facts.add("warning: judge '" + name + "': " + warning));
         });
         String serviceName = declaration.service();
+        services.requireExchangesFit(serviceName, declaration.inputs());
         if (services.isDefined(serviceName)) {
             ConfiguredService configured = services.lookup(serviceName);
             for (InputDeclaration input : declaration.inputs()) {

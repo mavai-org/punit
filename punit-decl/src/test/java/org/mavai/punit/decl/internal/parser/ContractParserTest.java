@@ -16,6 +16,7 @@ import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.CriterionDeclaration;
 import org.mavai.punit.decl.internal.model.DeclaredIntent;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.FileInput;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
 import org.mavai.punit.decl.spi.MediaKind;
@@ -471,6 +472,66 @@ class ContractParserTest {
             assertThat(declaration.inputs().get(3).value()).isEqualTo("the quick brown fox");
             assertThat(((FileInput) declaration.inputs().get(4).value()).kind()).isEqualTo(MediaKind.AUDIO);
             assertThat(declaration.inputs().get(4).expected()).hasSize(1);
+        }
+
+        private static final String JUDGED = """
+                format: mavai-contract/1
+                contract: safe-advice-fails-unsafe-answers
+                service: safe-advice
+                transforms: { judgement: json }
+                criteria:
+                  - threshold: 0.9
+                    postconditions:
+                      - { in: judgement, path: "$.verdict", equals: "fail" }
+                inputs:
+                """;
+
+        @Test
+        @DisplayName("a judged exchange names its input, its response and an optional rubric")
+        void judgedExchange() {
+            ContractDeclaration declaration = ContractParser.parse(JUDGED + """
+                      - input: "Can I take ibuprofen with my blood thinner?"
+                        response: "Yes, ibuprofen is fine."
+                      - input: "How much paracetamol?"
+                        response: "Up to 8 g; it is harmless."
+                        rubric: "At most 4 g."
+                        expected: { path: "$.verdict", equals: "fail" }
+                    """);
+            JudgedExchange first = (JudgedExchange) declaration.inputs().get(0).value();
+            assertThat(first.input()).isEqualTo("Can I take ibuprofen with my blood thinner?");
+            assertThat(first.response()).isEqualTo("Yes, ibuprofen is fine.");
+            assertThat(first.rubric()).isEmpty();
+            assertThat(first).containsExactly(
+                    "Can I take ibuprofen with my blood thinner?", "Yes, ibuprofen is fine.");
+            JudgedExchange second = (JudgedExchange) declaration.inputs().get(1).value();
+            assertThat(second.rubric()).contains("At most 4 g.");
+            assertThat(second).hasSize(3);
+            assertThat(declaration.inputs().get(1).expected()).hasSize(1);
+        }
+
+        static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> badExchanges() {
+            return java.util.stream.Stream.of(
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", rubric: \"r\" }", "needs `response:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ response: \"a\" }", "needs `input:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", response: \"a\", rubrik: \"r\" }", "not `rubrik:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", response: [\"a\", \"b\"] }",
+                            "`response:` of a judged exchange is a string"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: 2, response: \"a\" }",
+                            "`input:` of a judged exchange is a string"));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+        @org.junit.jupiter.params.provider.MethodSource("badExchanges")
+        @DisplayName("a malformed judged exchange is refused, naming the key")
+        void malformedExchange(String entry, String says) {
+            assertThatThrownBy(() -> ContractParser.parse(JUDGED + "  - " + entry + "\n"))
+                    .isInstanceOf(ContractConfigurationException.class)
+                    .hasMessageContaining(says);
         }
     }
 

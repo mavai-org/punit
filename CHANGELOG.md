@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A judge under test takes named values.** Each input of a contract
+  whose `service:` is a judge is an entry naming what a judge is sent:
+  `input:`, `response:` and an optional `rubric:`, each a string. A
+  judge's inputs take no other shape, a positional list among them, and
+  such an entry is refused in a contract whose service is not a judge.
 - **Verdict records are verdict-1.12**, additive over 1.11. A criterion with
   trials a judge left undecided states them in `undecided`, apart from
   `fail`, and states `cause="decided-by-judge-failures"` when they decide

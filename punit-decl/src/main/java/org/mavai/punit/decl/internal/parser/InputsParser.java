@@ -16,13 +16,15 @@ import java.util.stream.Collectors;
 import org.mavai.punit.decl.spi.FileInput;
 import org.mavai.punit.decl.internal.model.FormDeclaration;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.MediaKind;
 import org.mavai.punit.decl.spi.MessageParts;
 import org.mavai.punit.decl.internal.model.PostconditionForm;
 
 /**
  * The {@code inputs:} block: scalars, flat argument lists, file-sourced
- * parts, ordered part lists, and per-input {@code expected:} entries.
+ * parts, ordered part lists, judged exchanges, and per-input
+ * {@code expected:} entries.
  * File-sourced parts resolve relative to the contract file and are read
  * once at load time, so an unreadable file refuses before any
  * invocation.
@@ -43,11 +45,20 @@ final class InputsParser {
         for (Object entry : entries) {
             index++;
             String where = "inputs entry " + index;
-            if (entry instanceof Map<?, ?> mapping
-                    && mapping.keySet().stream().map(String::valueOf).collect(Collectors.toSet())
-                            .equals(Set.of("input", "expected"))) {
+            Set<String> keys = entry instanceof Map<?, ?> mapping
+                    ? mapping.keySet().stream().map(String::valueOf).collect(Collectors.toSet())
+                    : Set.of();
+            // `response:` marks a judged exchange; an entry-level
+            // `rubric:` belongs to one and is refused without it.
+            boolean exchange = keys.contains("response") || keys.contains("rubric");
+            if (exchange && !keys.contains("expected")) {
+                inputs.add(InputDeclaration.bare(
+                        judgedExchange(requireMapping(entry, where), where)));
+            } else if (exchange || keys.equals(Set.of("input", "expected"))) {
                 Map<String, Object> pair = requireMapping(entry, where);
-                Object inputValue = normalised(pair.get("input"), where, baseDir, roots);
+                Object inputValue = exchange
+                        ? judgedExchange(pair, where)
+                        : normalised(pair.get("input"), where, baseDir, roots);
                 String expectedWhere = "expected for input '" + display(inputValue) + "'";
                 Object expected = pair.get("expected");
                 List<?> expectedEntries = expected instanceof Map<?, ?> single
@@ -73,6 +84,46 @@ final class InputsParser {
             }
         }
         return inputs;
+    }
+
+    private static final List<String> EXCHANGE_KEYS = List.of("input", "response", "rubric");
+
+    /**
+     * An input entry naming what a judge under test is sent:
+     * {@code input:}, {@code response:} and an optional
+     * {@code rubric:}, each a string, beside an optional
+     * {@code expected:}. Whether the contract's service is a judge is
+     * settled where the services file is known.
+     */
+    private static JudgedExchange judgedExchange(Map<String, Object> entry, String where) {
+        List<String> unknown = entry.keySet().stream()
+                .filter(key -> !EXCHANGE_KEYS.contains(key) && !key.equals("expected"))
+                .sorted()
+                .map(key -> "`" + key + ":`")
+                .toList();
+        if (!unknown.isEmpty()) {
+            throw fail(where + ": a judged exchange takes `input:`, `response:`, `rubric:` and "
+                    + "`expected:`, not " + String.join(", ", unknown));
+        }
+        if (!entry.containsKey("response")) {
+            throw fail(where + ": `rubric:` beside `input:` belongs to a judged exchange, the "
+                    + "input of a judge under test, which needs `response:`; a rubric for a "
+                    + "judged check is written under `expected:`, beside `judge:`");
+        }
+        if (!entry.containsKey("input")) {
+            throw fail(where + ": a judged exchange needs `input:`, what the judged service "
+                    + "was asked");
+        }
+        for (String key : EXCHANGE_KEYS) {
+            if (entry.containsKey(key) && !(entry.get(key) instanceof String)) {
+                throw fail(where + ": `" + key + ":` of a judged exchange is a string");
+            }
+        }
+        JudgedExchange exchange = JudgedExchange.of(
+                (String) entry.get("input"), (String) entry.get("response"));
+        return entry.containsKey("rubric")
+                ? exchange.withRubric((String) entry.get("rubric"))
+                : exchange;
     }
 
     /**

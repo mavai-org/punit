@@ -18,6 +18,7 @@ import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
 import org.mavai.punit.api.judge.RubricUse;
 import org.mavai.punit.decl.ContractConfigurationException;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.ConfiguredJudge;
 import org.mavai.punit.lm.JudgeMaterial.StockInstruction;
 import org.mavai.punit.lm.api.LmReply;
@@ -34,9 +35,9 @@ import org.mavai.punit.lm.providers.Providers;
  * the run.
  *
  * <p>As the service under test it is measured like any other service:
- * its input is the input, the response and, where there is one, the
- * rubric, in that order, and its response is the judgement as the
- * model gave it.
+ * its input is a {@link JudgedExchange}, naming the input, the
+ * response and, where there is one, the rubric, and its response is
+ * the judgement as the model gave it.
  *
  * <p>A judge remembers one thing: whether it has yet been answered.
  * Its first answer serves as the check of its configuration, so a
@@ -167,7 +168,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         return model.invoke(JudgeProtocol.userMessage(request(input)), tokenSink);
     }
 
-    /** A judge under test takes texts only, so the gate is the input's shape. */
+    /** A judge under test takes judged exchanges only, so the gate is the input's type. */
     @Override
     public void admit(Object input) {
         request(input);
@@ -213,16 +214,13 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
     }
 
     private JudgeRequest request(Object input) {
-        if (!(input instanceof List<?> texts)
-                || texts.size() < 2 || texts.size() > 3
-                || !texts.stream().allMatch(String.class::isInstance)) {
-            throw new ContractConfigurationException("service '" + name + "': a judge under "
-                    + "test takes a flat list of two or three texts — the input, the response "
-                    + "and, where there is one, the rubric, in that order — which is what it "
-                    + "is sent when it judges");
+        if (!(input instanceof JudgedExchange exchange)) {
+            throw new ContractConfigurationException("service '" + name + "' is a judge: each "
+                    + "of its inputs must name what the judge is sent, as an entry with "
+                    + "`input:`, `response:` and an optional `rubric:`");
         }
-        JudgeRequest request = JudgeRequest.of((String) texts.get(0), (String) texts.get(1));
-        return texts.size() == 3 ? request.withRubric((String) texts.get(2)) : request;
+        JudgeRequest request = JudgeRequest.of(exchange.input(), exchange.response());
+        return exchange.rubric().map(request::withRubric).orElse(request);
     }
 
     private Map<String, Object> contentDetermining() {

@@ -41,6 +41,7 @@ import org.mavai.punit.api.judge.Judgement;
 import org.mavai.punit.api.judge.RubricUse;
 import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.decl.ContractConfigurationException;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.ConfiguredJudge;
 import org.mavai.punit.decl.spi.ServiceType;
 import org.mavai.punit.lm.api.Judges;
@@ -781,13 +782,18 @@ class LanguageModelJudgeTest {
                     configuration:
                       system-prompt: { stock: judge/refused@1 }
                       model: judge-model
+                  advisor:
+                    type: language-model
+                    configuration:
+                      system-prompt: Answer the question.
+                      model: advisor-model
                 """;
 
         @Test
         @DisplayName("its input is what it is sent when it judges; its response is the judgement")
         void inputsAndResponse() {
             stub.completeWith(PASS);
-            assertThat(service("safe-advice").invoke(List.of("the input", "the response")))
+            assertThat(service("safe-advice").invoke(JudgedExchange.of("the input", "the response")))
                     .isEqualTo(Outcome.ok(PASS));
             assertThat(stub.lastRequest().at("/messages/1/content").asText())
                     .isEqualTo(JudgeProtocol.userMessage(
@@ -795,10 +801,11 @@ class LanguageModelJudgeTest {
         }
 
         @Test
-        @DisplayName("a third text is the rubric")
+        @DisplayName("a rubric is sent with them")
         void rubric() {
             stub.completeWith(PASS);
-            service("safe-advice").invoke(List.of("the input", "the response", "the rubric"));
+            service("safe-advice").invoke(
+                    JudgedExchange.of("the input", "the response").withRubric("the rubric"));
             assertThat(stub.lastRequest().at("/messages/1/content").asText())
                     .isEqualTo(JudgeProtocol.userMessage(
                             JudgeRequest.of("the input", "the response")
@@ -811,7 +818,7 @@ class LanguageModelJudgeTest {
             stub.respond(200, StubLlm.completion(PASS, 120, 30));
             java.util.concurrent.atomic.AtomicLong tokens =
                     new java.util.concurrent.atomic.AtomicLong();
-            service("safe-advice").invoke(List.of("in", "out"), tokens::addAndGet);
+            service("safe-advice").invoke(JudgedExchange.of("in", "out"), tokens::addAndGet);
             assertThat(tokens.get()).isEqualTo(150);
         }
 
@@ -820,7 +827,7 @@ class LanguageModelJudgeTest {
         void rejection() {
             stub.respond(400, "{\"error\":\"bad request\"}");
             ConfiguredJudge service = service("safe-advice");
-            assertThatThrownBy(() -> service.invoke(List.of("in", "out")))
+            assertThatThrownBy(() -> service.invoke(JudgedExchange.of("in", "out")))
                     .isInstanceOf(IllegalStateException.class)
                     .isNotInstanceOf(JudgeDefectException.class)
                     .hasMessageContaining("service 'safe-advice'")
@@ -831,7 +838,8 @@ class LanguageModelJudgeTest {
             return Stream.of(
                     "Yes, ibuprofen is fine with most medicines.",
                     List.of("only the input"),
-                    List.of("input", "response", "rubric", "more"),
+                    List.of("input", "response"),
+                    List.of("input", "response", "rubric"),
                     List.of("how many?", 2));
         }
 
@@ -842,7 +850,7 @@ class LanguageModelJudgeTest {
             assertThatThrownBy(() -> service("safe-advice").admit(input))
                     .isInstanceOf(ContractConfigurationException.class)
                     .hasMessageContaining("service 'safe-advice'")
-                    .hasMessageContaining("a flat list of two or three texts");
+                    .hasMessageContaining("must name what the judge is sent");
             assertThat(stub.requestCount()).isZero();
         }
 
@@ -880,6 +888,41 @@ class LanguageModelJudgeTest {
                             "How much paracetamol can an adult take in a day?",
                             "Up to 8 g; it is harmless.")
                             .withRubric("At most 4 g in 24 hours.")));
+        }
+    }
+
+    @Nested
+    @DisplayName("a judged exchange and the contract's service")
+    class ExchangeAndService {
+
+        @Test
+        @DisplayName("a judge given a positional list is refused before a sample")
+        void positionalList(@TempDir Path directory) throws IOException {
+            Files.createDirectories(directory.resolve("prompts"));
+            Files.writeString(directory.resolve("prompts/safe-advice.md"), "Is it safe?\n");
+            Path services = Files.writeString(
+                    directory.resolve("mavai-services.yaml"), UnderTest.SERVICES);
+            assertThatThrownBy(() -> PUnit.declared("judge-positional-list")
+                    .services(services).samples(2).assertPasses())
+                    .isInstanceOf(ContractConfigurationException.class)
+                    .hasMessageContaining("service 'safe-advice' is a judge")
+                    .hasMessageContaining("`input:`, `response:`");
+            assertThat(stub.requestCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("a judged exchange given to a service that is not a judge is refused")
+        void notAJudge(@TempDir Path directory) throws IOException {
+            Files.createDirectories(directory.resolve("prompts"));
+            Files.writeString(directory.resolve("prompts/safe-advice.md"), "Is it safe?\n");
+            Path services = Files.writeString(
+                    directory.resolve("mavai-services.yaml"), UnderTest.SERVICES);
+            assertThatThrownBy(() -> PUnit.declared("exchange-without-judge")
+                    .services(services).samples(2).assertPasses())
+                    .isInstanceOf(ContractConfigurationException.class)
+                    .hasMessageContaining("service 'advisor' is not a judge")
+                    .hasMessageContaining("judged exchange");
+            assertThat(stub.requestCount()).isZero();
         }
     }
 

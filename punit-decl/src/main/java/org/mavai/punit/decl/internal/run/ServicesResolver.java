@@ -88,6 +88,33 @@ final class ServicesResolver {
         return configured.get(serviceName);
     }
 
+    /**
+     * A judge under test takes judged exchanges, and nothing else
+     * does. A judge given another shape, a positional list among them,
+     * is refused; so is a judged exchange given to a service that is
+     * not a judge. Settled before any sample.
+     */
+    void requireExchangesFit(String serviceName,
+            java.util.List<org.mavai.punit.decl.internal.model.InputDeclaration> inputs) {
+        boolean judge = lookup(serviceName) instanceof org.mavai.punit.decl.spi.ConfiguredJudge;
+        int index = 0;
+        for (org.mavai.punit.decl.internal.model.InputDeclaration input : inputs) {
+            index++;
+            boolean named = input.value() instanceof org.mavai.punit.decl.spi.JudgedExchange;
+            if (judge && !named) {
+                throw new ContractConfigurationException("service '" + serviceName
+                        + "' is a judge: input " + index + " must name what the judge is "
+                        + "sent, as an entry with `input:`, `response:` and an optional "
+                        + "`rubric:`");
+            }
+            if (named && !judge) {
+                throw new ContractConfigurationException("service '" + serviceName
+                        + "' is not a judge: input " + index + " is a judged exchange (an "
+                        + "entry with `response:`), which is the input of a judge under test");
+            }
+        }
+    }
+
     /** The declared type of a defined service. */
     String typeOf(String serviceName) {
         return entries.get(serviceName).type();

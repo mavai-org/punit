@@ -158,6 +158,7 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.EXPLORE);
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
         if (!services.isDefined(declaration.service())) {
             if (registry.hasBinding(declaration.service())) {
                 throw new ContractConfigurationException(
@@ -227,6 +228,7 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.STRICT);
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
         if (!services.isDefined(declaration.service())) {
             throw new ContractConfigurationException(
                     "service '" + declaration.service() + "' has no mavai-services.yaml "
@@ -527,6 +529,7 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.STRICT);
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
         final org.mavai.punit.decl.spi.ConfiguredService defined =
                 services.lookup(declaration.service());
         final BindingsRegistry.Invoker invoker;
