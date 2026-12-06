@@ -25,6 +25,7 @@ import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.Transform;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.parser.ContractParser;
+import org.mavai.punit.decl.spi.ConfiguredService;
 import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 
@@ -158,6 +159,14 @@ class FormatConformanceTest {
             Map.entry("zero-failures-with-tolerate", "no baseline risk claim to protect"),
             Map.entry("zero-failures-with-confidence", "no confidence level to set"),
             Map.entry("zero-failures-not-boolean", "`zero-failures:` takes a boolean"),
+            // judged checks and the judged exchange (mavai-R 0.17.0)
+            // Six judge categories have no mapping yet: their every case is
+            // loaded with services-judges.yaml and is a declared exemption.
+            Map.entry("judge-rubric-without-judge", "is an operand of `judge:`"),
+            Map.entry("judge-rubric-at-criterion-level", "`rubric:` belongs to one input"),
+            Map.entry("judge-media-input", "judges take text inputs"),
+            Map.entry("judge-template-takes-no-rubric", "reads no rubric"),
+            Map.entry("judged-exchange-shape", "judged exchange"),
             // ── mavai-services/1 ──────────────────────────────────
             Map.entry("services-format-identifier", "`format:` must be 'mavai-services/1'"),
             Map.entry("services-block-missing", "`services:` must be a non-empty mapping"),
@@ -194,6 +203,22 @@ class FormatConformanceTest {
             Map.entry("optimization-id-required-when-multiple", "`id:` is required when"),
             Map.entry("optimization-initial-restates-baseline", "merely restates"),
             Map.entry("lm-system-prompt-file-malformed", "file form is `{file: <path>}`"),
+            // judges, stock instructions, request templates and retry (mavai-R 0.17.0)
+            Map.entry("judge-response-schema", "`response-schema:` is not a key of a"),
+            Map.entry("judge-system-prompt-missing", "states the question the judge answers"),
+            Map.entry("judge-stock-identifier-malformed", "is not a stock identifier"),
+            Map.entry("judge-stock-unknown", "no stock instruction is published as"),
+            Map.entry("judge-template-with-stock", "cannot stand beside the stock instruction"),
+            Map.entry("judge-template-unknown-placeholder", "begins no placeholder"),
+            Map.entry("judge-template-without-response", "no `{{response}}` placeholder"),
+            Map.entry("stock-prompt-on-language-model",
+                    "belongs to a `language-model-judge` service"),
+            Map.entry("retry-outside-configuration",
+                    "a definition holds `type:` and its `configuration:` block"),
+            Map.entry("retry-attempts-range", "`retry:` requires `attempts:`"),
+            Map.entry("retry-attempts-missing", "`retry:` requires `attempts:`"),
+            Map.entry("retry-unknown-key", "`retry:` has unknown key"),
+            Map.entry("retry-on-user-type", "unknown configuration key `retry:`"),
             Map.entry("services-roots-reference-undeclared", "references an undeclared root"));
 
     /**
@@ -216,6 +241,48 @@ class FormatConformanceTest {
      * Never add an entry without its owning bundle.
      */
     static final Map<String, Exemption> EXEMPTIONS = Map.ofEntries(
+            Map.entry("services-judges.yaml", new Exemption("(loads)",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("contract-judge-criterion.yaml", new Exemption("(loads)",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("contract-judge-postconditions.yaml", new Exemption("(loads)",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("contract-judge-per-input-rubric.yaml", new Exemption("(loads)",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("contract-judge-under-test.yaml", new Exemption("(loads)",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-undeclared.yaml", new Exemption("judge-undeclared",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-wrong-type.yaml", new Exemption("judge-wrong-type",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-stock-requires-rubric-criterion.yaml", new Exemption("judge-stock-requires-rubric",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-stock-requires-rubric-input.yaml", new Exemption("judge-stock-requires-rubric",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-stock-takes-no-rubric.yaml", new Exemption("judge-stock-takes-no-rubric",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-under-test-input-shape.yaml", new Exemption("judge-under-test-input-shape",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-under-test-positional-list.yaml", new Exemption("judge-under-test-input-shape",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judged-exchange-without-judge.yaml", new Exemption("judged-exchange-without-judge",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
+            Map.entry("judge-on-exhausted-fail.yaml", new Exemption("judge-on-exhausted-fail",
+                    "mavai-services/1 judges with run controls (judge amendment 2026-12-02): the case is loaded with services-judges.yaml, whose judge declares `pacing:` and `budget:`",
+                    "work/2026-10-13-punit-declarative-resource-controls", "2026-12-06")),
             Map.entry("services-run-controls.yaml", new Exemption("(loads)", "mavai-services/1 run controls (amendment 2026-10-13)", "work/2026-10-13-punit-declarative-resource-controls", "2026-11-03")),
             Map.entry("services-run-controls-bare.yaml", new Exemption("(loads)", "mavai-services/1 run controls (amendment 2026-10-13)", "work/2026-10-13-punit-declarative-resource-controls", "2026-11-03")),
             Map.entry("services-run-controls-pacing.yaml", new Exemption("(loads)", "mavai-services/1 run controls (amendment 2026-10-13)", "work/2026-10-13-punit-declarative-resource-controls", "2026-11-03")),
@@ -254,12 +321,29 @@ class FormatConformanceTest {
             // environment and invocation concerns, outside the format
             // layer the corpus binds.
             ContractDeclaration declaration = ContractParser.parse(text, path);
+            // A case that names a services file (the manifest's
+            // `services:`) is loaded with it, as the contract's own
+            // mavai-services.yaml: its judges resolve there, and what a
+            // judge under test is sent is checked against it.
+            ServicesResolver services = entry.get("services") == null
+                    ? null
+                    : ServicesResolver.resolve(FormatConformanceTest.class,
+                            CORPUS.resolve("valid").resolve((String) entry.get("services")),
+                            registry, ServicesResolver.Posture.STRICT);
             StockViews views = new StockViews(declaration, registry);
             CriteriaCompiler compiler = new CriteriaCompiler(
                     declaration, views, Map.of(), null, registry,
-                    JudgeResolver.withoutServices());
+                    services == null ? JudgeResolver.withoutServices()
+                            : new JudgeResolver(services));
             compiler.validateEagerly();
             compiler.compile();
+            if (services != null) {
+                services.requireExchangesFit(declaration.service(), declaration.inputs());
+                if (services.isDefined(declaration.service())) {
+                    ConfiguredService configured = services.lookup(declaration.service());
+                    declaration.inputs().forEach(input -> configured.admit(input.value()));
+                }
+            }
         } else {
             ServicesResolver.resolve(FormatConformanceTest.class, path, registry,
                     ServicesResolver.Posture.STRICT);

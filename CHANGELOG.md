@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Conformance is held against mavai-R v0.17.0** (`mavaiRTag` and
+  `mavaiRFormatsTag`; they were v0.16.3 and v0.16.1). The format corpus
+  now carries judged checks, the judge type, the judged exchange, request
+  templates and declared retry: 145 obligations are met and 35 are
+  declared exemptions. Fourteen of those are new: the judged cases the
+  corpus loads with `services-judges.yaml`, whose judge declares `pacing:`
+  and `budget:`, which this reader does not read yet.
+- **The format conformance tests run again when the corpus pin moves.**
+  The fetched corpus was not an input of the test task, so a build after
+  a moved pin could reuse the previous corpus's result.
 - **A judge's user message can be the author's own.** By default a judge
   is sent a fixed text and one JSON object of the input, the response and
   the rubric. `request-template:` on a `language-model-judge`, inline or

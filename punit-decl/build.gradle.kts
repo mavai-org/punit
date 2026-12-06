@@ -92,6 +92,9 @@ val fetchPublishedFormats by tasks.registering {
 
 tasks.test {
     dependsOn(fetchPublishedFormats)
+    // The corpus is what the conformance tests read: a moved pin must
+    // run them again, never reuse the result of the previous corpus.
+    inputs.dir(publishedFormatsDir).withPropertyName("publishedFormats")
     // The corpus binds format-layer outcomes under an empty user
     // environment plus each case's requires: registrations. punit's
     // endpoint-less-provider veto is an environment fail-fast, not a
