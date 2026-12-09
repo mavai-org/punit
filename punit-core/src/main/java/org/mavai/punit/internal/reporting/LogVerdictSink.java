@@ -24,6 +24,6 @@ public final class LogVerdictSink implements VerdictSink {
                 verdict.correlationId(),
                 testName,
                 serviceContractId,
-                verdict.punitVerdict());
+                verdict.punitVerdict().map(Enum::name).orElse("no verdict: " + verdict.verdictReason()));
     }
 }

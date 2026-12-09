@@ -10,9 +10,9 @@ import java.util.function.Supplier;
  *
  * <p>A contract builds one per trial and hands it to
  * {@link Criterion#evaluate(Object, java.util.Optional, TrialContext)}.
- * The context is opaque outside this package: only the framework's own
- * criteria read it. A criterion evaluated without one has no input, and
- * its input-aware and judged checks refuse to run.
+ * Outside this package a context can be made but not read: only the
+ * framework's own criteria read it. A criterion evaluated without one
+ * has no input, and its input-aware and judged checks refuse to run.
  */
 public final class TrialContext {
 

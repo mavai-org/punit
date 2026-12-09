@@ -4,29 +4,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionSampleOutcome;
 
 /**
  * What the judges of a run did: each criterion's judges with their
- * counts, the trials no criterion failed and a judge left undecided, and
- * the judge's defect that stopped the run, when one did.
+ * counts, and the trials no criterion failed and a judge left undecided.
+ * A run a judge's defect stopped carries its stop in {@link StoppedRun}.
  */
 public final class Judging {
 
-    private static final Judging NONE = new Judging(Map.of(), 0, null);
+    private static final Judging NONE = new Judging(Map.of(), 0);
 
     private final Map<String, List<JudgeActivity>> byCriterion;
     private final int undecidedTrials;
-    private final JudgeStop stop;   // null: the run was not stopped
 
-    private Judging(Map<String, List<JudgeActivity>> byCriterion, int undecidedTrials,
-            JudgeStop stop) {
+    private Judging(Map<String, List<JudgeActivity>> byCriterion, int undecidedTrials) {
         this.byCriterion = byCriterion;
         this.undecidedTrials = undecidedTrials;
-        this.stop = stop;
     }
 
     /** The judging of a run with no judge. */
@@ -53,12 +49,12 @@ public final class Judging {
                 undecided++;
             }
         }
-        return new Judging(byCriterion, undecided, null);
+        return new Judging(byCriterion, undecided);
     }
 
     /**
-     * This judging with the defect that stopped the run, counted against
-     * the judge it names in the criterion it was asked for.
+     * This judging with the request that stopped the run counted against
+     * the judge it names, in the criterion it was asked for.
      */
     Judging stoppedBy(JudgeStop stop) {
         Objects.requireNonNull(stop, "stop");
@@ -66,7 +62,7 @@ public final class Judging {
         withStop.computeIfPresent(stop.criterionId(), (id, judges) -> judges.stream()
                 .map(judge -> judge.judge().equals(stop.judge()) ? judge.stoppedBy(stop) : judge)
                 .toList());
-        return new Judging(withStop, undecidedTrials, stop);
+        return new Judging(withStop, undecidedTrials);
     }
 
     /** The judges of one criterion, in the order it names them; empty when it names none. */
@@ -82,27 +78,20 @@ public final class Judging {
         return undecidedTrials;
     }
 
-    /** The judge's defect that stopped the run; empty when the run was not stopped. */
-    public Optional<JudgeStop> stop() {
-        return Optional.ofNullable(stop);
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof Judging that
                 && byCriterion.equals(that.byCriterion)
-                && undecidedTrials == that.undecidedTrials
-                && Objects.equals(stop, that.stop);
+                && undecidedTrials == that.undecidedTrials;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(byCriterion, undecidedTrials, stop);
+        return Objects.hash(byCriterion, undecidedTrials);
     }
 
     @Override
     public String toString() {
-        return "Judging[byCriterion=" + byCriterion + ", undecidedTrials=" + undecidedTrials
-                + (stop == null ? "" : ", stop=" + stop) + "]";
+        return "Judging[byCriterion=" + byCriterion + ", undecidedTrials=" + undecidedTrials + "]";
     }
 }

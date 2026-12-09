@@ -83,12 +83,14 @@ public interface TypedSpec<FT, IT, OT> {
     }
 
     /**
-     * Told once when a judge's defect ends the sampling, before the
-     * defect surfaces. By default a stopped run records nothing.
+     * The run as it stood when a judge's defect ended the sampling, asked
+     * once before the defect surfaces. Only a test records one; by
+     * default a stopped run records nothing.
      *
      * @param soFar the samples the run had completed
      * @param stop the defect, the judge and the sample it stopped on
      */
-    default void stopped(SampleSummary<OT> soFar, JudgeStop stop) {
+    default Optional<StoppedRun> stoppedRun(SampleSummary<OT> soFar, JudgeStop stop) {
+        return Optional.empty();
     }
 }

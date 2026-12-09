@@ -41,7 +41,7 @@ public record ProbabilisticTestVerdict(
         Termination termination,
         Map<String, String> environmentMetadata,
         boolean junitPassed,
-        PUnitVerdict punitVerdict,
+        Optional<PUnitVerdict> punitVerdict,
         String verdictReason,
         Map<String, FailureCount> postconditionFailures,
         Optional<PerCriterionStructure> perCriterion,
@@ -51,6 +51,14 @@ public record ProbabilisticTestVerdict(
 
     public ProbabilisticTestVerdict {
         decision = decision != null ? decision : TestDecision.NONE;
+        java.util.Objects.requireNonNull(punitVerdict, "punitVerdict");
+        boolean stopped = termination != null
+                && termination.reason() == TerminationReason.JUDGE_DEFECT;
+        if (punitVerdict.isEmpty() != stopped) {
+            throw new IllegalArgumentException(stopped
+                    ? "a run a judge's defect stopped has no verdict"
+                    : "a record has a verdict unless a judge's defect stopped its run");
+        }
         // Preserve insertion order — clauses appear in the order the
         // contract declared them. Map.copyOf does not guarantee order;
         // unmodifiableMap(LinkedHashMap) does.
@@ -76,8 +84,8 @@ public record ProbabilisticTestVerdict(
 
     /**
      * Whether the run stopped on a judge that could not be used as
-     * configured. Such a record has no verdict: {@link #punitVerdict()}
-     * reads INCONCLUSIVE only because the type has no fourth value.
+     * configured. Exactly such a record has no verdict: its
+     * {@link #punitVerdict()} is empty.
      */
     public boolean stoppedOnJudgeDefect() {
         return termination.reason() == TerminationReason.JUDGE_DEFECT;
@@ -102,7 +110,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures,
             Optional<PerCriterionStructure> perCriterion,
@@ -132,7 +140,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures,
             Optional<PerCriterionStructure> perCriterion) {
@@ -163,7 +171,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures) {
         this(correlationId, timestamp, identity, execution, functional, latency,
@@ -192,7 +200,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason) {
         this(correlationId, timestamp, identity, execution, functional, latency,
                 statistics, covariates, cost, pacing, provenance, termination,

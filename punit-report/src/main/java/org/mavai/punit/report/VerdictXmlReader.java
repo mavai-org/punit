@@ -109,11 +109,15 @@ public final class VerdictXmlReader {
                         .map(ConfigurationError::valueOf)
                         .toList())
                 .orElse(List.of());
-        PUnitVerdict punitVerdict = optionalAttribute(verdictEl, "value")
-                .map(PUnitVerdict::valueOf)
-                .orElse(PUnitVerdict.INCONCLUSIVE);
+        // A run a judge's defect stopped has no verdict.
+        Optional<PUnitVerdict> punitVerdict = termination.reason() == TerminationReason.JUDGE_DEFECT
+                ? Optional.empty()
+                : Optional.of(optionalAttribute(verdictEl, "value")
+                        .map(PUnitVerdict::valueOf)
+                        .orElse(PUnitVerdict.INCONCLUSIVE));
         String verdictReason = optionalAttribute(verdictEl, "reason").orElse("");
-        boolean junitPassed = punitVerdict != PUnitVerdict.FAIL && configurationErrors.isEmpty();
+        boolean junitPassed = punitVerdict.filter(v -> v != PUnitVerdict.FAIL).isPresent()
+                && configurationErrors.isEmpty();
         TestDecision decision = new TestDecision(
                 configurationErrors,
                 configurationErrors.isEmpty() ? Optional.empty() : termination.details(),

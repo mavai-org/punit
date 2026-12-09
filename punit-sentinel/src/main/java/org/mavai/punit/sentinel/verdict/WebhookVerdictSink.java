@@ -85,7 +85,8 @@ public final class WebhookVerdictSink implements VerdictSink {
         sb.append("\"testName\":").append(quote(testName)).append(",");
         sb.append("\"serviceContractId\":").append(quote(serviceContractId)).append(",");
         sb.append("\"passed\":").append(verdict.junitPassed()).append(",");
-        sb.append("\"punitVerdict\":").append(quote(verdict.punitVerdict().name())).append(",");
+        sb.append("\"punitVerdict\":").append(verdict.punitVerdict()
+                .map(v -> quote(v.name())).orElse("null")).append(",");
         sb.append("\"timestamp\":").append(quote(verdict.timestamp().toString())).append(",");
         sb.append("\"environmentMetadata\":").append(mapToJson(verdict.environmentMetadata()));
         sb.append("}");

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
@@ -237,6 +238,45 @@ class ProbabilisticTestVerdictBuilderTest {
     class CovariateAndVerdictTests {
 
         @Test
+        @DisplayName("a run a judge's defect stopped has no verdict, and did not pass")
+        void judgeDefectHasNoVerdict() {
+            ProbabilisticTestVerdict verdict = minimalBuilder()
+                    .judgeDefect("safe-advice", "HTTP 401: invalid key")
+                    .build();
+
+            assertThat(verdict.stoppedOnJudgeDefect()).isTrue();
+            assertThat(verdict.punitVerdict()).isEmpty();
+            assertThat(verdict.junitPassed()).isFalse();
+            assertThat(verdict.verdictReason()).isEqualTo("stopped on a judge defect: safe-advice");
+        }
+
+        @Test
+        @DisplayName("a record has a verdict exactly when no judge's defect stopped its run")
+        void verdictPresenceFollowsTheStop() {
+            ProbabilisticTestVerdict stopped = minimalBuilder()
+                    .judgeDefect("safe-advice", "HTTP 401: invalid key")
+                    .build();
+            ProbabilisticTestVerdict decided = minimalBuilder()
+                    .criterionVerdict(Verdict.PASS)
+                    .build();
+
+            assertThatIllegalArgumentException().isThrownBy(() -> withVerdict(stopped,
+                    java.util.Optional.of(PUnitVerdict.INCONCLUSIVE)));
+            assertThatIllegalArgumentException().isThrownBy(() -> withVerdict(decided,
+                    java.util.Optional.empty()));
+        }
+
+        private ProbabilisticTestVerdict withVerdict(
+                ProbabilisticTestVerdict v, java.util.Optional<PUnitVerdict> punitVerdict) {
+            return new ProbabilisticTestVerdict(v.correlationId(), v.timestamp(), v.identity(),
+                    v.execution(), v.functional(), v.latency(), v.statistics(), v.covariates(),
+                    v.cost(), v.pacing(), v.provenance(), v.termination(),
+                    v.environmentMetadata(), v.junitPassed(), punitVerdict, v.verdictReason(),
+                    v.postconditionFailures(), v.perCriterion(), v.postconditionStandings(),
+                    v.decision());
+        }
+
+        @Test
         void alignedCovariatesWithPassYieldsPass() {
             ProbabilisticTestVerdict verdict = minimalBuilder()
                     .criterionVerdict(Verdict.PASS)
@@ -244,7 +284,7 @@ class ProbabilisticTestVerdictBuilderTest {
 
             assertThat(verdict.covariates().aligned()).isTrue();
             assertThat(verdict.covariates().misalignments()).isEmpty();
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.PASS);
         }
 
         @Test
@@ -253,7 +293,7 @@ class ProbabilisticTestVerdictBuilderTest {
                     .criterionVerdict(Verdict.FAIL)
                     .build();
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.FAIL);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.FAIL);
         }
 
         @Test
@@ -267,7 +307,7 @@ class ProbabilisticTestVerdictBuilderTest {
             assertThat(verdict.covariates().aligned()).isFalse();
             assertThat(verdict.covariates().misalignments()).hasSize(1);
             assertThat(verdict.covariates().misalignments().getFirst().covariateKey()).isEqualTo("model");
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
         }
 
         @Test
@@ -278,7 +318,7 @@ class ProbabilisticTestVerdictBuilderTest {
                     .criterionVerdict(Verdict.FAIL)
                     .build();
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
         }
     }
 
@@ -303,7 +343,7 @@ class ProbabilisticTestVerdictBuilderTest {
                     .build();
 
             assertThat(verdict.junitPassed()).isFalse();
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.PASS);
         }
     }
 

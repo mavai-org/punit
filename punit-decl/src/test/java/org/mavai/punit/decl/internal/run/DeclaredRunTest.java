@@ -158,7 +158,7 @@ class DeclaredRunTest {
             assertThat(verdict.termination().reason())
                     .isEqualTo(org.mavai.punit.verdict.TerminationReason.SUCCESS_GUARANTEED);
             assertThat(verdict.execution().samplesExecuted()).isEqualTo(97);
-            assertThat(verdict.punitVerdict().name()).isEqualTo("PASS");
+            assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("PASS");
             var row = verdict.perCriterion().orElseThrow().criteria().get(0);
             assertThat(row.decisionRule().orElseThrow().id())
                     .isEqualTo("compliance/smoke-exact-binomial");
@@ -178,7 +178,7 @@ class DeclaredRunTest {
             assertThat(verdict.termination().reason())
                     .isEqualTo(org.mavai.punit.verdict.TerminationReason.IMPOSSIBILITY);
             assertThat(verdict.execution().samplesExecuted()).isEqualTo(4);
-            assertThat(verdict.punitVerdict().name()).isEqualTo("FAIL");
+            assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("FAIL");
         }
     }
 
@@ -203,7 +203,7 @@ class DeclaredRunTest {
         void passesWithNoFailure() {
             ProbabilisticTestVerdict verdict = runCapturing(() ->
                     PUnit.declared("greeting-never-dismisses").samples(10).assertPasses());
-            assertThat(verdict.punitVerdict().name()).isEqualTo("PASS");
+            assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("PASS");
             assertThat(verdict.execution().intent())
                     .isEqualTo(org.mavai.punit.api.TestIntent.VERIFICATION);
             var row = verdict.perCriterion().orElseThrow().criteria().get(0);
@@ -247,7 +247,7 @@ class DeclaredRunTest {
                             .samples(10).assertPasses())
                             .isInstanceOf(AssertionFailedError.class)
                             .hasMessageContaining("never-greets-bob"));
-            assertThat(verdict.punitVerdict().name()).isEqualTo("FAIL");
+            assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("FAIL");
             var row = verdict.perCriterion().orElseThrow().criteria().get(0);
             assertThat(row.fail()).isGreaterThanOrEqualTo(1);
             assertThat(row.decisionRule()).isEmpty();

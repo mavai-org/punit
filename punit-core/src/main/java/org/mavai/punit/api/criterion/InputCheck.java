@@ -55,17 +55,17 @@ public final class InputCheck<T> {
     }
 
     /** Whether the value holds for the given input. */
-    public boolean holds(Object input, T value) {
+    boolean holds(Object input, T value) {
         return check(input, value).isOk();
     }
 
     /** The check's outcome for the given input and value. */
-    public Outcome<?> check(Object input, T value) {
+    Outcome<?> check(Object input, T value) {
         return Objects.requireNonNull(check.apply(input, value), "the check returned null");
     }
 
     /** Whether a failure of this check carries a reason of its own. */
-    public boolean statesReason() {
+    boolean statesReason() {
         return statesReason;
     }
 }

@@ -126,7 +126,7 @@ public final class VerdictTextRenderer {
                     "SMOKE (a sentinel verdict, not evidence of compliance)"));
         }
 
-        if (verdict.punitVerdict() == PUnitVerdict.INCONCLUSIVE) {
+        if (verdict.punitVerdict().filter(v -> v == PUnitVerdict.INCONCLUSIVE).isPresent()) {
             sb.append(PUnitReporter.labelValueLn("Verdict:",
                     "Inconclusive \u2014 " + verdict.verdictReason()));
         }

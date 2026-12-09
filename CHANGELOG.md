@@ -95,6 +95,15 @@ carry them.
   `Postcondition.Judged` and `InputAware` declarations expose what they
   declare (`judge()`, `response()`, `rubric()`; `check()`), not how they
   are run. The factories that aggregate a run's judging are not public.
+- **A run a judge's defect stops has no verdict, in memory and on record.**
+  It is a `StoppedRun`, not a `ProbabilisticTestResult`, so nothing can read
+  a verdict from it; the engine hands it to the runtime, which writes its
+  record, and the spec is no longer written to (`ProbabilisticTest.stoppedResult()`
+  is removed). `ProbabilisticTestVerdict.punitVerdict()` is an
+  `Optional<PUnitVerdict>`, empty exactly when a judge's defect stopped the
+  run, and such a record has `junitPassed` false. The XML record is
+  unchanged. `InputCheck` and `RubricSource` no longer expose the methods
+  that run them.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

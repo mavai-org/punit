@@ -192,49 +192,6 @@ public record ProbabilisticTestResult(
         return !refusals.isEmpty();
     }
 
-    /**
-     * The result of a run a judge's defect stopped: what the run had
-     * counted when it stopped, and no verdict. Its verdict reads
-     * INCONCLUSIVE only because the type has no fourth value; no rule
-     * was applied, and every criterion row is undecided.
-     *
-     * @param counts each criterion's counts so far, the sample the run
-     *     stopped on undecided for the criterion its judge was asked for
-     * @param criterionResults what each registered criterion states of
-     *     a run it never decided
-     * @param judging what the judges did, with the stop
-     */
-    static ProbabilisticTestResult stopped(
-            FactorBundle factors,
-            TestIntent intent,
-            Optional<String> contractRef,
-            EngineRunSummary engineSummary,
-            List<CriterionSampleCounts> counts,
-            List<EvaluatedCriterion> criterionResults,
-            PostconditionStandings standings,
-            Judging judging) {
-        if (judging.stop().isEmpty()) {
-            throw new IllegalArgumentException("a stopped result needs the stop");
-        }
-        List<PerCriterionVerdict> rows = counts.stream()
-                .map(c -> new PerCriterionVerdict(
-                        c.criterionId(), Verdict.INCONCLUSIVE, c, Double.NaN, Double.NaN))
-                .toList();
-        return new ProbabilisticTestResult(
-                Verdict.INCONCLUSIVE, factors, criterionResults, intent, List.of(),
-                CovariateAlignment.compute(
-                        org.mavai.punit.api.covariate.CovariateProfile.empty(),
-                        org.mavai.punit.api.covariate.CovariateProfile.empty()),
-                contractRef, Map.of(), engineSummary,
-                new PerCriterionEvaluation(rows, Verdict.INCONCLUSIVE),
-                Optional.of(standings), Optional.empty(), List.of(), judging);
-    }
-
-    /** Whether a judge's defect stopped the run. */
-    public boolean stopped() {
-        return judging.stop().isPresent();
-    }
-
     /** The configuration errors, once each, in the fixed reporting order. */
     public List<org.mavai.punit.statistics.ConfigurationError> configurationErrors() {
         return org.mavai.punit.statistics.ConfigurationError.ordered(

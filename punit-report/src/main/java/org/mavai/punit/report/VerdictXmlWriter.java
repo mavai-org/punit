@@ -615,7 +615,7 @@ public final class VerdictXmlWriter {
 
     private void writeVerdictElement(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
         w.writeStartElement("verdict");
-        w.writeAttribute("value", v.punitVerdict().name());
+        w.writeAttribute("value", v.punitVerdict().orElseThrow().name());
         if (v.verdictReason() != null && !v.verdictReason().isEmpty()) {
             w.writeAttribute("reason", v.verdictReason());
         }

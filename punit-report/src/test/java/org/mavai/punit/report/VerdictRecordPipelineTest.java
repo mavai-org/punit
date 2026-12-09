@@ -635,7 +635,7 @@ class VerdictRecordPipelineTest {
         assertThat(requiredPassByCriterion(rewritten))
                 .as("round trip keeps every required-pass")
                 .isEqualTo(requiredPassByCriterion(xml));
-        assertThat(read.punitVerdict()).isIn((Object[]) PUnitVerdict.values());
+        assertThat(read.punitVerdict().orElseThrow()).isIn((Object[]) PUnitVerdict.values());
     }
 
     private void validate(String xml) throws Exception {

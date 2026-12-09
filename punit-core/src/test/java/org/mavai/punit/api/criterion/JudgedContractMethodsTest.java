@@ -1,4 +1,4 @@
-package org.mavai.punit.api;
+package org.mavai.punit.api.criterion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mavai.outcome.Outcome;
-import org.mavai.punit.api.criterion.InputCheck;
-import org.mavai.punit.api.criterion.RubricSource;
+import org.mavai.punit.api.ServiceContract;
+import org.mavai.punit.api.TokenTracker;
 
 @DisplayName("A contract's methods for judged and input-aware criteria")
 class JudgedContractMethodsTest {

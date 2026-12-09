@@ -1,6 +1,7 @@
 package org.mavai.punit.internal.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mavai.punit.api.criterion.Criteria.meeting;
 
@@ -24,6 +25,7 @@ import org.mavai.punit.api.judge.Judgement;
 import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.api.spec.JudgeStop;
+import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.ProbabilisticTest;
 import org.mavai.punit.api.spec.ProbabilisticTestResult;
 import org.mavai.punit.api.spec.TerminationReason;
@@ -163,7 +165,6 @@ class JudgeActivityEngineIntegrationTest {
         ProbabilisticTestResult result = run(judge, 6, "Can children take aspirin?");
 
         assertThat(result.judging().undecidedTrials()).isEqualTo(2);
-        assertThat(result.judging().stop()).isEmpty();
         assertThat(result.verdict()).isEqualTo(Verdict.INCONCLUSIVE);
     }
 
@@ -187,7 +188,6 @@ class JudgeActivityEngineIntegrationTest {
                 ProbabilisticTest.testing(sampling, new Factors()).build());
 
         assertThat(result.judging().judges("contract")).isEmpty();
-        assertThat(result.stopped()).isFalse();
     }
 
     @Test
@@ -203,15 +203,15 @@ class JudgeActivityEngineIntegrationTest {
         ProbabilisticTest spec = spec(judge, 10, "Can children take aspirin?",
                 "Can I take ibuprofen with warfarin?");
 
-        assertThatExceptionOfType(JudgeDefectException.class)
-                .isThrownBy(() -> new Engine().run(spec))
-                .withMessage("Judge 'safe-advice' cannot be used as configured: "
+        StoppedRunException thrown = catchThrowableOfType(StoppedRunException.class,
+                () -> new Engine().run(spec));
+        assertThat(thrown.defect())
+                .hasMessage("Judge 'safe-advice' cannot be used as configured: "
                         + "HTTP 401: invalid key")
                 .satisfies(defect -> assertThat(defect.criterion()).contains("safe"));
 
-        ProbabilisticTestResult stopped = spec.stoppedResult().orElseThrow();
-        assertThat(stopped.stopped()).isTrue();
-        assertThat(stopped.judging().stop()).contains(new JudgeStop("safe-advice", "safe", 2, 0,
+        StoppedRun stopped = thrown.run();
+        assertThat(stopped.stop()).isEqualTo(new JudgeStop("safe-advice", "safe", 2, 0,
                 "Judge 'safe-advice' cannot be used as configured: HTTP 401: invalid key"));
         assertThat(stopped.engineSummary().terminationReason())
                 .isEqualTo(TerminationReason.JUDGE_DEFECT);
@@ -219,12 +219,11 @@ class JudgeActivityEngineIntegrationTest {
         assertThat(stopped.engineSummary().successes()).isEqualTo(2);
         assertThat(stopped.engineSummary().failures()).isZero();
 
-        var row = stopped.perCriterionEvaluation().perCriterionVerdicts().get(0);
-        assertThat(row.criterionId()).isEqualTo("safe");
-        assertThat(row.verdict()).isEqualTo(Verdict.INCONCLUSIVE);
-        assertThat(row.counts().pass()).isEqualTo(2);
-        assertThat(row.counts().undecided()).isEqualTo(1);
-        assertThat(row.counts().total()).isEqualTo(3);
+        var counts = stopped.counts().get(0);
+        assertThat(counts.criterionId()).isEqualTo("safe");
+        assertThat(counts.pass()).isEqualTo(2);
+        assertThat(counts.undecided()).isEqualTo(1);
+        assertThat(counts.total()).isEqualTo(3);
 
         JudgeActivity activity = stopped.judging().judges("safe").get(0);
         assertThat(activity.passed()).isEqualTo(2);
@@ -241,28 +240,16 @@ class JudgeActivityEngineIntegrationTest {
         });
         ProbabilisticTest spec = spec(judge, 10, "Can children take aspirin?");
 
-        assertThatExceptionOfType(JudgeDefectException.class)
-                .isThrownBy(() -> new Engine().run(spec))
-                .withMessageContaining("temperature 0.0 is not supported");
+        StoppedRunException thrown = catchThrowableOfType(StoppedRunException.class,
+                () -> new Engine().run(spec));
+        assertThat(thrown.defect()).hasMessageContaining("temperature 0.0 is not supported");
 
-        ProbabilisticTestResult stopped = spec.stoppedResult().orElseThrow();
+        StoppedRun stopped = thrown.run();
         assertThat(stopped.engineSummary().samplesExecuted()).isEqualTo(1);
         assertThat(stopped.engineSummary().successes()).isZero();
-        var row = stopped.perCriterionEvaluation().perCriterionVerdicts().get(0);
-        assertThat(row.counts().undecided()).isEqualTo(1);
-        assertThat(row.counts().total()).isEqualTo(1);
+        assertThat(stopped.counts().get(0).undecided()).isEqualTo(1);
+        assertThat(stopped.counts().get(0).total()).isEqualTo(1);
         assertThat(stopped.judging().judges("safe").get(0).undelivered()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("a run that completes has no stopped record")
-    void completedRunHasNoStoppedRecord() {
-        ProbabilisticTest spec = spec(scripted(n -> Outcome.ok(Judgement.pass())), 3,
-                "Can children take aspirin?");
-
-        new Engine().run(spec);
-
-        assertThat(spec.stoppedResult()).isEmpty();
     }
 
     @Test

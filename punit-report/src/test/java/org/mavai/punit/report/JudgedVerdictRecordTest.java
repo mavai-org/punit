@@ -334,6 +334,7 @@ class JudgedVerdictRecordTest {
 
         validate(rewritten);
         assertThat(read.stoppedOnJudgeDefect()).isEqualTo(name.equals("judge-defect"));
+        assertThat(read.punitVerdict().isEmpty()).isEqualTo(name.equals("judge-defect"));
         assertThat(rewritten.contains("<verdict value=")).isEqualTo(xml.contains("<verdict value="));
         NodeList rows = first(parse(xml), "per-criterion").getElementsByTagNameNS("*", "criterion");
         for (int i = 0; i < rows.getLength(); i++) {
@@ -359,6 +360,8 @@ class JudgedVerdictRecordTest {
         assertThat(read.termination().details()).contains(
                 "judge safe-advice: HTTP 400: temperature 0.0 is not supported by this model");
         assertThat(read.verdictReason()).isEqualTo("stopped on a judge defect: safe-advice");
+        assertThat(read.punitVerdict()).isEmpty();
+        assertThat(read.junitPassed()).isFalse();
         assertThat(read.perCriterion().orElseThrow().criteria().get(0).undecided()).isEqualTo(1);
     }
 

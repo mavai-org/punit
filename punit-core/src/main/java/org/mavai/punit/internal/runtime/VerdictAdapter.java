@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import org.mavai.punit.api.ThresholdOrigin;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.EngineRunSummary;
 import org.mavai.punit.api.spec.EvaluatedCriterion;
@@ -137,9 +138,6 @@ public final class VerdictAdapter {
 
         if (result.refused()) {
             return adaptRefused(result, engine, b);
-        }
-        if (result.stopped()) {
-            return adaptStopped(result, engine, b);
         }
 
         // Per-criterion structural decomposition: the per-criterion verdict
@@ -283,28 +281,38 @@ public final class VerdictAdapter {
     }
 
     /**
-     * A run a judge's defect stopped: identity, the execution so far,
-     * the termination with the judge and what refused it, each
-     * criterion's counts with what its judges did, the standings, and
-     * no verdict — no dimension, no statistics, no decided row.
+     * The record of a run a judge's defect stopped: identity, the
+     * execution so far, the termination with the judge and what refused
+     * it, each criterion's counts with what its judges did, the
+     * standings, and no verdict: no dimension, no statistics, no decided
+     * row.
+     *
+     * @param run the run as it stood when it stopped
+     * @param meta the run metadata captured at the JUnit boundary
      */
-    private static ProbabilisticTestVerdict adaptStopped(
-            ProbabilisticTestResult result, EngineRunSummary engine,
-            ProbabilisticTestVerdictBuilder b) {
-        org.mavai.punit.api.spec.JudgeStop stop = result.judging().stop().orElseThrow();
+    public static ProbabilisticTestVerdict adaptStopped(StoppedRun run, RunMetadata meta) {
+        EngineRunSummary engine = run.engineSummary();
+        ProbabilisticTestVerdictBuilder b = new ProbabilisticTestVerdictBuilder();
+        meta.correlationId().ifPresent(b::correlationId);
+        b.environmentMetadata(meta.environmentMetadata());
+        b.identity(meta.className(), meta.methodName(), meta.serviceContractId().orElse(null));
         b.execution(engine.plannedSamples(), engine.samplesExecuted(),
-                engine.successes() - result.judging().undecidedTrials(), engine.failures(),
+                engine.successes() - run.judging().undecidedTrials(), engine.failures(),
                 0.0, 0.0, engine.elapsedMs());
-        b.intent(result.intent(), engine.confidence());
+        b.intent(run.intent(), engine.confidence());
         b.cost(engine.tokensConsumed(), 0L, 0L, TokenMode.NONE);
-        result.contractRef().ifPresent(ref -> b.provenance(null, ref, null));
-        b.judgeDefect(stop.judge(), stop.detail());
-        b.criterionVerdict(Verdict.INCONCLUSIVE);
-        b.junitPassed(true);
+        run.contractRef().ifPresent(ref -> b.provenance(null, ref, null));
+        b.judgeDefect(run.stop().judge(), run.stop().detail());
+        // No criterion was decided: each row carries its counts so far.
+        List<org.mavai.punit.api.spec.PerCriterionVerdict> rows = run.counts().stream()
+                .map(c -> new org.mavai.punit.api.spec.PerCriterionVerdict(
+                        c.criterionId(), Verdict.INCONCLUSIVE, c, Double.NaN, Double.NaN))
+                .toList();
         b.perCriterion(translatePerCriterion(
-                result.perCriterionEvaluation(), decisionsByCriterion(result.criterionResults()),
-                EnforcementMode.ENFORCED, result.judging()));
-        result.postconditionStandings().ifPresent(b::postconditionStandings);
+                new org.mavai.punit.api.spec.PerCriterionEvaluation(rows, Verdict.INCONCLUSIVE),
+                decisionsByCriterion(run.criterionResults()),
+                EnforcementMode.ENFORCED, run.judging()));
+        b.postconditionStandings(run.standings());
         return b.build();
     }
 

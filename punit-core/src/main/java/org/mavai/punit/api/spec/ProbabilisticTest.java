@@ -3,7 +3,9 @@ package org.mavai.punit.api.spec;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -16,6 +18,8 @@ import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.Sampling;
 import org.mavai.punit.api.ServiceContract;
+import org.mavai.punit.api.criterion.CriterionPosture;
+import org.mavai.punit.statistics.StatisticalDefaults;
 
 /**
  * A probabilistic test: runs a {@link Sampling} bound to a factor
@@ -129,14 +133,6 @@ public final class ProbabilisticTest implements Spec {
      */
     public AssertionEnforcement enforcement() { return internal.enforcement; }
 
-    /**
-     * The record of this test's run as it stood when a judge's defect
-     * stopped it; empty when no run of it was stopped.
-     */
-    public Optional<ProbabilisticTestResult> stoppedResult() {
-        return Optional.ofNullable(internal.stoppedResult);
-    }
-
     @Override
     public <R> R dispatch(Dispatcher<R> dispatcher) {
         return doDispatch(internal, dispatcher);
@@ -158,7 +154,6 @@ public final class ProbabilisticTest implements Spec {
         private final AssertionEnforcement enforcement;
 
         private SampleSummary<OT> summary;
-        private ProbabilisticTestResult stoppedResult;   // null: the run was not stopped
 
         private Internal(Builder<FT, IT, OT> b, AssertionEnforcement enforcement) {
             this.sampling = b.sampling;
@@ -317,11 +312,9 @@ public final class ProbabilisticTest implements Spec {
          * Nothing is decided.
          */
         @Override
-        public void stopped(SampleSummary<OT> soFar, JudgeStop stop) {
-            org.mavai.punit.api.ServiceContract<FT, IT, OT> contract =
-                    sampling.serviceContractFactory().apply(factors);
-            java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> postures =
-                    new java.util.LinkedHashMap<>();
+        public Optional<StoppedRun> stoppedRun(SampleSummary<OT> soFar, JudgeStop stop) {
+            ServiceContract<FT, IT, OT> contract = sampling.serviceContractFactory().apply(factors);
+            Map<String, CriterionPosture> postures = new LinkedHashMap<>();
             for (org.mavai.punit.api.criterion.Criterion<OT> c : contract.effectiveCriteria()) {
                 postures.put(c.id(), c.posture());
             }
@@ -334,9 +327,11 @@ public final class ProbabilisticTest implements Spec {
                     .filter(c -> !postures.containsKey(c.criterionId())
                             || !postures.get(c.criterionId()).isLatency())
                     .toList();
+            // The sample the run stopped on was begun but not completed.
+            int samplesBegun = soFar.total() + 1;
             EngineRunSummary engineSummary = new EngineRunSummary(
                     sampling.samples(),
-                    soFar.total() + 1,
+                    samplesBegun,
                     soFar.successes(),
                     soFar.failures(),
                     soFar.elapsed().toMillis(),
@@ -344,18 +339,19 @@ public final class ProbabilisticTest implements Spec {
                     soFar.failuresDropped(),
                     soFar.latencyResult(),
                     TerminationReason.JUDGE_DEFECT,
-                    org.mavai.punit.statistics.StatisticalDefaults.DEFAULT_CONFIDENCE,
+                    StatisticalDefaults.DEFAULT_CONFIDENCE,
                     Optional.empty(),
                     soFar.passingLatencyResult());
-            stoppedResult = ProbabilisticTestResult.stopped(
+            return Optional.of(new StoppedRun(
                     FactorBundle.of(factors), intent,
                     postures.values().stream()
-                            .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                            .map(CriterionPosture::contractRef)
                             .flatMap(Optional::stream)
                             .findFirst(),
                     engineSummary, functionalCounts, evaluated,
                     PostconditionStandings.from(soFar, contract.effectiveCriteria()),
-                    Judging.of(soFar, contract.effectiveCriteria()).stoppedBy(stop));
+                    Judging.of(soFar, contract.effectiveCriteria()).stoppedBy(stop),
+                    stop));
         }
 
         /**

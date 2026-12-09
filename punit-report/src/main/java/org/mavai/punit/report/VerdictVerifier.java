@@ -72,14 +72,15 @@ public final class VerdictVerifier {
         for (ProbabilisticTestVerdict verdict : verdicts) {
             // A refused configuration fails verification too: it is a
             // configuration problem that must not pass unnoticed in CI.
-            if (verdict.punitVerdict() == PUnitVerdict.FAIL || verdict.decision().refused()) {
+            if (verdict.punitVerdict().filter(v -> v == PUnitVerdict.FAIL).isPresent()
+                    || verdict.decision().refused()) {
                 String testName = verdict.identity().className() + "."
                         + verdict.identity().methodName();
                 failures.add(new FailedVerdict(
                         testName,
                         verdict.execution().observedPassRate(),
                         verdict.execution().minPassRate(),
-                        verdict.punitVerdict()));
+                        verdict.punitVerdict().orElseThrow()));
             }
         }
 

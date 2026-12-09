@@ -81,7 +81,7 @@ class VerdictXmlReaderTest {
 
             ProbabilisticTestVerdict result = roundTrip(original);
 
-            assertThat(result.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+            assertThat(result.punitVerdict()).contains(PUnitVerdict.PASS);
             assertThat(result.verdictReason()).isEqualTo("0.9500 >= 0.9000");
         }
 
@@ -324,7 +324,7 @@ class VerdictXmlReaderTest {
             assertThat(result.latency()).isPresent();
             assertThat(result.provenance()).isPresent();
             assertThat(result.statistics().baseline()).isPresent();
-            assertThat(result.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+            assertThat(result.punitVerdict()).contains(PUnitVerdict.PASS);
         }
     }
 
@@ -526,7 +526,7 @@ class VerdictXmlReaderTest {
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
                 Map.of(),
                 passed,
-                punitVerdict,
+                Optional.of(punitVerdict),
                 punitVerdict == PUnitVerdict.PASS ? "0.9500 >= 0.9000"
                         : punitVerdict == PUnitVerdict.INCONCLUSIVE ? "covariate misalignment"
                         : "0.8000 < 0.9000"
@@ -640,7 +640,7 @@ class VerdictXmlReaderTest {
                 base.pacing(), base.provenance(),
                 new Termination(TerminationReason.METHOD_TIME_BUDGET_EXHAUSTED,
                         Optional.of("Time budget exceeded")),
-                base.environmentMetadata(), false, PUnitVerdict.FAIL,
+                base.environmentMetadata(), false, Optional.of(PUnitVerdict.FAIL),
                 "budget exhausted"
         );
     }
@@ -687,7 +687,7 @@ class VerdictXmlReaderTest {
                 Optional.of(pacing), Optional.of(prov),
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
                 Map.of("environment", "staging"),
-                true, PUnitVerdict.PASS,
+                true, Optional.of(PUnitVerdict.PASS),
                 "0.9500 >= 0.9000"
         );
     }

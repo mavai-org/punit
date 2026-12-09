@@ -135,7 +135,7 @@ class VerdictAdapterTest {
         void passVerdict() {
             ProbabilisticTestVerdict verdict = adapt(minimalResult(Verdict.PASS));
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.PASS);
         }
 
         @Test
@@ -143,7 +143,7 @@ class VerdictAdapterTest {
         void failVerdict() {
             ProbabilisticTestVerdict verdict = adapt(minimalResult(Verdict.FAIL));
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.FAIL);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.FAIL);
         }
 
         @Test
@@ -153,7 +153,7 @@ class VerdictAdapterTest {
             ProbabilisticTestVerdict verdict = adapt(inconclusiveWithReason(
                     InconclusiveReasons.NO_BASELINE_AVAILABLE));
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
             assertThat(verdict.verdictReason()).isEqualTo("no baseline available");
         }
 
@@ -199,7 +199,7 @@ class VerdictAdapterTest {
             // criterionResults list is empty.
             ProbabilisticTestVerdict verdict = adapt(minimalResult(Verdict.INCONCLUSIVE));
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
             assertThat(verdict.verdictReason()).isEqualTo("insufficient evidence");
         }
 
@@ -219,7 +219,7 @@ class VerdictAdapterTest {
             assertThat(verdict.covariates().aligned())
                     .as("covariate alignment is the *common* case the bug masked")
                     .isTrue();
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
             assertThat(verdict.verdictReason())
                     .as("verdict reason consistent with verdict enum value")
                     .isEqualTo("insufficient evidence");
@@ -240,7 +240,7 @@ class VerdictAdapterTest {
 
             ProbabilisticTestVerdict verdict = adapt(result);
 
-            assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.INCONCLUSIVE);
+            assertThat(verdict.punitVerdict()).contains(PUnitVerdict.INCONCLUSIVE);
             assertThat(verdict.covariates().aligned()).isFalse();
             assertThat(verdict.covariates().misalignments()).hasSize(1);
             assertThat(verdict.covariates().misalignments().get(0).covariateKey())

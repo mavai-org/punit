@@ -28,6 +28,7 @@ import org.mavai.punit.api.spec.SampleClassification;
 import org.mavai.punit.api.spec.SampleExecutor;
 import org.mavai.punit.api.spec.SampleObserver;
 import org.mavai.punit.api.spec.SampleSummary;
+import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.Trial;
 import org.mavai.punit.api.spec.Spec;
 import org.mavai.punit.api.spec.TypedSpec;
@@ -165,7 +166,10 @@ public final class Engine {
                     tracker::shouldStopBeforeNextSample);
         } catch (JudgeDefectException defect) {
             SampleSummary<OT> soFar = agg.toSummary(Duration.ofNanos(System.nanoTime() - t0));
-            agg.stop().ifPresent(stop -> spec.stopped(soFar, stop));
+            Optional<StoppedRun> stopped = agg.stop().flatMap(stop -> spec.stoppedRun(soFar, stop));
+            if (stopped.isPresent()) {
+                throw new StoppedRunException(stopped.get(), defect);
+            }
             throw defect;
         }
         Duration elapsed = Duration.ofNanos(System.nanoTime() - t0);

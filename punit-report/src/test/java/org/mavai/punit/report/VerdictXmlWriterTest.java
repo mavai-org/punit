@@ -879,7 +879,7 @@ class VerdictXmlWriterTest {
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
                 Map.of(),
                 passed,
-                punitVerdict,
+                Optional.of(punitVerdict),
                 verdictReason
         );
     }
@@ -1016,7 +1016,7 @@ class VerdictXmlWriterTest {
                 base.pacing(), base.provenance(),
                 new Termination(TerminationReason.METHOD_TIME_BUDGET_EXHAUSTED,
                         Optional.of("Time budget exceeded")),
-                base.environmentMetadata(), false, PUnitVerdict.FAIL,
+                base.environmentMetadata(), false, Optional.of(PUnitVerdict.FAIL),
                 "budget exhausted"
         );
     }
@@ -1093,7 +1093,7 @@ class VerdictXmlWriterTest {
                 Optional.of(pacing), Optional.of(prov),
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
                 Map.of("environment", "staging"),
-                true, PUnitVerdict.PASS,
+                true, Optional.of(PUnitVerdict.PASS),
                 "0.9500 >= 0.9000"
         );
     }

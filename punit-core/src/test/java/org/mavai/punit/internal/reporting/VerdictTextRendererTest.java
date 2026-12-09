@@ -387,7 +387,7 @@ class VerdictTextRendererTest {
                 new CostSummary(0, 0, 0, TokenMode.NONE, Optional.empty(), Optional.empty()),
                 Optional.empty(), Optional.empty(),
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
-                Map.of(), passed, punitVerdict,
+                Map.of(), passed, Optional.of(punitVerdict),
                 punitVerdict == PUnitVerdict.PASS
                         ? String.format("%.4f >= 0.9000", (double) successes / samples)
                         : String.format("%.4f < 0.9000", (double) successes / samples)

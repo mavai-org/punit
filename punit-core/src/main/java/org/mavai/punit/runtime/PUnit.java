@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.covariate.CovariateAlignment;
 import org.mavai.punit.api.spec.Spec;
+import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.TypedSpec;
 import org.mavai.punit.internal.runtime.BaselineEmitter;
 import org.mavai.punit.internal.runtime.BaselineProviderResolver;
@@ -42,7 +43,6 @@ import org.mavai.punit.api.spec.MeasuredBaseline;
 import org.mavai.punit.api.spec.NormativeJudgement;
 import org.mavai.punit.api.spec.PerCriterionEvaluation;
 import org.mavai.punit.api.spec.PercentileLatency;
-import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.spec.ProbabilisticTest;
 import org.mavai.punit.api.spec.ProbabilisticTestResult;
 import org.mavai.punit.api.spec.Scorer;
@@ -52,6 +52,7 @@ import org.mavai.punit.api.spec.VerdictComposition;
 import org.mavai.punit.api.covariate.Covariate;
 import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.internal.engine.Engine;
+import org.mavai.punit.internal.engine.StoppedRunException;
 import org.mavai.punit.internal.engine.baseline.ProfileBoundBaselineProvider;
 import org.mavai.punit.internal.engine.covariate.CovariateResolver;
 import org.mavai.punit.internal.engine.criteria.Feasibility;
@@ -394,9 +395,9 @@ public final class PUnit {
     private static EngineResult driveTest(ProbabilisticTest spec, String serviceContractId) {
         try {
             return drive(spec);
-        } catch (JudgeDefectException defect) {
-            spec.stoppedResult().ifPresent(stopped -> emitVerdict(stopped, serviceContractId));
-            throw defect;
+        } catch (StoppedRunException stopped) {
+            emitStoppedVerdict(stopped.run(), serviceContractId);
+            throw stopped.defect();
         }
     }
 
@@ -513,6 +514,16 @@ public final class PUnit {
                         fallbackServiceContractId, fallbackServiceContractId, fallbackServiceContractId));
         ProbabilisticTestVerdict verdict = VerdictAdapter.adapt(result, meta);
         VerdictSinkBus.dispatch(verdict);
+    }
+
+    private static void emitStoppedVerdict(StoppedRun run, String fallbackServiceContractId) {
+        ServiceLoader.load(VerdictSink.class)
+                .findFirst()
+                .ifPresent(sink -> VerdictSinkBus.installDefaultSink(() -> sink));
+        RunMetadata meta = TestIdentityResolver.resolve()
+                .orElseGet(() -> RunMetadata.of(
+                        fallbackServiceContractId, fallbackServiceContractId, fallbackServiceContractId));
+        VerdictSinkBus.dispatch(VerdictAdapter.adaptStopped(run, meta));
     }
 
     static void translate(ProbabilisticTestResult result, String serviceContractId) {

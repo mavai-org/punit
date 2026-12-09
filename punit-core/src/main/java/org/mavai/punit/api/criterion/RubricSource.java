@@ -52,17 +52,17 @@ public final class RubricSource {
     }
 
     /** Whether this source gives rubrics at all. */
-    public boolean givesRubrics() {
+    boolean givesRubrics() {
         return applies == null;
     }
 
     /** Whether a judge given this source is asked about the input. */
-    public boolean appliesTo(Object input) {
+    boolean appliesTo(Object input) {
         return applies == null ? rubricFor(input).isPresent() : applies.test(input);
     }
 
     /** The rubric for the given input; empty when the input has none. */
-    public Optional<String> rubricFor(Object input) {
+    Optional<String> rubricFor(Object input) {
         return Optional.ofNullable(source.apply(input));
     }
 }

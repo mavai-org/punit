@@ -437,7 +437,7 @@ public class ProbabilisticTestVerdictBuilder {
         Optional<PacingSummary> pacing = buildPacingSummary();
         Optional<SpecProvenance> provenance = buildSpecProvenance();
         Termination termination = buildTermination();
-        PUnitVerdict punitVerdict = derivePUnitVerdict(covariates);
+        Optional<PUnitVerdict> punitVerdict = derivePUnitVerdict(covariates);
         String verdictReason = verdictReason(punitVerdict, covariates);
         Map<String, String> environment = environmentWithSizingDisclosure();
 
@@ -445,7 +445,7 @@ public class ProbabilisticTestVerdictBuilder {
                 id, Instant.now(),
                 identity, execution, functional, latency, statistics,
                 covariates, cost, pacing, provenance, termination,
-                environment, junitPassed, punitVerdict, verdictReason,
+                environment, junitPassed && punitVerdict.isPresent(), punitVerdict, verdictReason,
                 postconditionFailures,
                 perCriterion,
                 postconditionStandings,
@@ -710,25 +710,26 @@ public class ProbabilisticTestVerdictBuilder {
         return new Termination(terminationReason, Optional.ofNullable(terminationDetails));
     }
 
-    private PUnitVerdict derivePUnitVerdict(CovariateStatus covariates) {
+    /** The verdict; empty for a run a judge's defect stopped, which has none. */
+    private Optional<PUnitVerdict> derivePUnitVerdict(CovariateStatus covariates) {
         if (terminationReason == TerminationReason.JUDGE_DEFECT) {
-            return PUnitVerdict.INCONCLUSIVE;
+            return Optional.empty();
         }
         if (!covariates.aligned()) {
-            return PUnitVerdict.INCONCLUSIVE;
+            return Optional.of(PUnitVerdict.INCONCLUSIVE);
         }
         if (terminationReason.isBudgetExhaustion()) {
-            return PUnitVerdict.INCONCLUSIVE;
+            return Optional.of(PUnitVerdict.INCONCLUSIVE);
         }
         if (criterionVerdict == Verdict.INCONCLUSIVE) {
-            return PUnitVerdict.INCONCLUSIVE;
+            return Optional.of(PUnitVerdict.INCONCLUSIVE);
         }
-        return criterionVerdict == Verdict.PASS
+        return Optional.of(criterionVerdict == Verdict.PASS
                 ? PUnitVerdict.PASS
-                : PUnitVerdict.FAIL;
+                : PUnitVerdict.FAIL);
     }
 
-    private String verdictReason(PUnitVerdict punitVerdict, CovariateStatus covariates) {
+    private String verdictReason(Optional<PUnitVerdict> punitVerdict, CovariateStatus covariates) {
         if (decision.refused()) {
             return "configuration refused: " + decision.configurationErrors().stream()
                     .map(Enum::name)
@@ -737,7 +738,7 @@ public class ProbabilisticTestVerdictBuilder {
         if (terminationReason == TerminationReason.JUDGE_DEFECT) {
             return "stopped on a judge defect: " + stoppedJudge;
         }
-        return deriveVerdictReason(punitVerdict, covariates) + advisoryNote();
+        return deriveVerdictReason(punitVerdict.orElseThrow(), covariates) + advisoryNote();
     }
 
     /**
