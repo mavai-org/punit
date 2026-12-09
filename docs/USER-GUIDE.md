@@ -334,7 +334,11 @@ portable between punit, baseltest, and feotest hosts.
 `language-model` type covers openai/anthropic/mistral/ollama/apertus,
 LiteLLM, and any OpenAI-compatible endpoint, with the system prompt
 inline or from a file (`system-prompt: {file: prompts/agent.md}`).
-Credentials live in the environment only.
+Credentials live in the environment only. A response of HTTP 429 from
+the model is a failed sample, not an aborted run; declare `retry:` on
+the service where it should be tried again first. The same keys declare
+a **judge** under `type: language-model-judge`; see
+[Judged criteria](#judged-criteria--a-language-model-as-judge).
 
 **The verbs.** The terminal carries the posture, mirroring the
 family's CLI verbs:

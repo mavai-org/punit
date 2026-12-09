@@ -88,12 +88,6 @@ public record CriterionSampleResult(
     }
 
     /**
-     * A FAIL produced because the criterion's transform failed (or
-     * produced no value), so the postcondition chain never ran. The
-     * trial is a non-pass; the failing reason is carried for
-     * diagnostics.
-     */
-    /**
      * The result of a trial in which no check failed and a judge that
      * was asked reached no decision.
      */
@@ -103,6 +97,12 @@ public record CriterionSampleResult(
                 criterionId, CriterionSampleOutcome.UNDECIDED, results, Optional.empty());
     }
 
+    /**
+     * A FAIL produced because the criterion's transform failed (or
+     * produced no value), so the postcondition chain never ran. The
+     * trial is a non-pass; the failing reason is carried for
+     * diagnostics.
+     */
     public static CriterionSampleResult failedTransform(
             String criterionId, Outcome.Fail<?> reason) {
         Objects.requireNonNull(reason, "reason");

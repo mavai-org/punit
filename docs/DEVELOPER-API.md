@@ -542,6 +542,7 @@ prefix and the ArchUnit regression rules.
 |---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|
 | `org.mavai.punit.api`                                                                 | Annotations, ServiceContract, Contract, Sampling, Factor support, ValueMatcher, TestIntent, ThresholdOrigin, Pacing, PacingConfiguration, TokenTracker, …                              | yes                                                           |
 | `org.mavai.punit.api.criterion`                                                       | `Criteria` static factory, criterion declaration types, `LatencyCriterion`, `CriterionPosture`, … — what an author calls from `criteria()` and `latency()`                              | yes                                                           |
+| `org.mavai.punit.api.judge`                                                           | `Judge`, `JudgeRequest`, `Judgement`, `JudgeAnswer` — the instrument a criterion hands a decision to through `judgedBy(...)`; implement `Judge` to supply your own | yes                                                           |
 | `org.mavai.punit.api.spec`                                                            | Spec types (Spec, Experiment, ProbabilisticTest, Criterion, EvaluationContext, FactorsStepper, NextFactor, BaselineProvider, …)               | yes                                                           |
 | `org.mavai.punit.api.covariate`                                                       | Covariate (interface) and built-in covariate categories                                                                                       | yes                                                           |
 | `org.mavai.punit.runtime`                                                                      | `PUnit` entry point only — emitters live under `internal.runtime`                                                                             | yes — for `PUnit` only                                        |
@@ -712,8 +713,8 @@ punit serialises every Verdict to XML using the mavai.org family's
 feotest, mavai.org sentinels and dashboards all read and write this
 format):
 
-- **XSD schema:** punit writes verdict-1.8 records;
-  `punit-report/src/main/resources/org/mavai/punit/report/verdict-1.8.xsd`
+- **XSD schema:** punit writes verdict-1.12 records;
+  `punit-report/src/main/resources/org/mavai/punit/report/verdict-1.12.xsd`
   (earlier revisions are bundled beside it).
 - **Namespace:** `http://mavai.org/verdict/1.0`.
 - **Root element:** `<verdict-record>`.

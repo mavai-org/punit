@@ -86,13 +86,13 @@ public record CriterionSampleCounts(
         return conditionFail + transformFail + applyFail;
     }
 
-    /** Sum of all per-criterion sample outcomes — the denominator. */
     /** The counts of a criterion with no undecided trial. */
     public CriterionSampleCounts(
             String criterionId, int pass, int conditionFail, int transformFail, int applyFail) {
         this(criterionId, pass, conditionFail, transformFail, applyFail, 0);
     }
 
+    /** Sum of all per-criterion sample outcomes — the denominator. */
     public int total() {
         return pass + fail() + undecided;
     }
