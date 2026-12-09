@@ -7,18 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
+## [0.17.0] - 2026-12-09
 
-- **Conformance is held against mavai-R v0.17.1** (`mavaiRTag` and
-  `mavaiRFormatsTag`; they were v0.16.3 and v0.16.1). The format corpus
-  now carries judged checks, the judge type, the judged exchange, request
-  templates and declared retry, all asserted. Two judged cases are
-  declared exemptions beside the earlier ones, because they concern a
-  judge's own `pacing:` and `budget:`, which this reader does not read
-  yet.
-- **The format conformance tests run again when the corpus pin moves.**
-  The fetched corpus was not an input of the test task, so a build after
-  a moved pin could reuse the previous corpus's result.
+Judged criteria: a contract can hand a decision that no comparison can
+make to a judge, a language model declared as a service and used as an
+instrument. See "Judged criteria" in the user guide.
+
+The HTML report, drawn by renderer 0.25.0, reads these records and shows
+a judged check among a criterion's postconditions. It does not yet show a
+judge's fingerprint, counts or reasoning; the console and the verdict XML
+carry them.
+
+### Added
+
+- **A criterion can be decided by a judge.** `judgedBy(judge)` in the
+  Java API, with a rubric per input through `rubric(...)`; the form
+  `judge:` and its operand `rubric:` in contract files, wherever a form
+  goes. The core types are `Judge`, `JudgeRequest`, `Judgement` (pass,
+  fail, cannot-judge) and `JudgeAnswer`. Checks run in the order written,
+  and a judge is not asked once an earlier check has failed the trial.
+- **Undecided trials.** A cannot-judge, or a judgement that did not
+  arrive, leaves the trial undecided: it counts neither for the service
+  nor against it. A criterion with undecided trials is decided both ways
+  and is INCONCLUSIVE when the two disagree. Baselines record undecided
+  trials by cause.
+- **The service type `language-model-judge`** in punit-lm, and
+  `Judges.configure` for the same judge in code. Its system prompt is
+  inline, a file, or a stock instruction: `judge/answers-the-question@1`,
+  `judge/equivalent@1`, `judge/refused@1`.
+- **Declared `retry`** on both language-model types.
 - **A judge's user message can be the author's own.** By default a judge
   is sent a fixed text and one JSON object of the input, the response and
   the rubric. `request-template:` on a `language-model-judge`, inline or
@@ -26,14 +43,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `{{response}}` and `{{rubric}}` replaced exactly and once.
   `{{response}}` is required; any other `{{` is refused at load unless
   written `\{{`; a template with no `{{rubric}}` makes a judge that reads
-  no rubric; the key cannot stand beside a stock instruction. The
-  template's text is part of the judge's fingerprint in place of the
-  default layout's version, so a changed template is a changed judge.
-- **A judge under test takes named values.** Each input of a contract
+  no rubric; the key cannot stand beside a stock instruction.
+- **A judge can be the service under test.** Each input of a contract
   whose `service:` is a judge is an entry naming what a judge is sent:
   `input:`, `response:` and an optional `rubric:`, each a string. A
-  judge's inputs take no other shape, a positional list among them, and
-  such an entry is refused in a contract whose service is not a judge.
+  judge's inputs take no other shape, and such an entry is refused in a
+  contract whose service is not a judge.
+- **A judge is part of a run's identity.** Each judge a contract names
+  enters it by a fingerprint of its configuration (RFC 8785, SHA-256, 12
+  hexadecimal characters), a declared request template included. A
+  baseline measured with one judge is not used with a changed one.
+
+### Changed
+
+- **An HTTP 429 from a language model is a failed sample**
+  (`rate-limited`). It used to abort the run.
 - **Verdict records are verdict-1.12**, additive over 1.11. A criterion with
   trials a judge left undecided states them in `undecided`, apart from
   `fail`, and states `cause="decided-by-judge-failures"` when they decide
@@ -52,10 +76,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The console and the verbose statistical breakdown disclose each
   judge**: its fingerprint, its counts, the judgements that did not
   arrive and its reasoning for the trials it failed.
-
-## [0.16.3] - 2026-11-16
+- **Conformance is held against mavai-R v0.17.1** (`mavaiRTag` and
+  `mavaiRFormatsTag`; they were v0.16.3 and v0.16.1). The format corpus
+  now carries judged checks, the judge type, the judged exchange, request
+  templates and declared retry, all asserted. Two judged cases are
+  declared exemptions beside the earlier ones, because they concern a
+  judge's own `pacing:` and `budget:`, which this reader does not read
+  yet.
+- **The format conformance tests run again when the corpus pin moves.**
+  The fetched corpus was not an input of the test task, so a build after
+  a moved pin could reuse the previous corpus's result.
 
 ### Fixed
+
+These two fixes were prepared as 0.16.3, which was not published.
 
 - **The verbose statistical breakdown states counts for a zero-failures
   criterion**: its analysis block and its per-criterion row read
