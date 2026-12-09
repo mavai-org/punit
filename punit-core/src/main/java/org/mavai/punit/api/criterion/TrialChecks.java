@@ -1,0 +1,132 @@
+package org.mavai.punit.api.criterion;
+
+import java.util.Optional;
+
+import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Postcondition;
+import org.mavai.punit.api.PostconditionResult;
+import org.mavai.punit.api.TokenTracker;
+import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeAnswer;
+import org.mavai.punit.api.judge.JudgeDefectException;
+import org.mavai.punit.api.judge.JudgeFinding;
+import org.mavai.punit.api.judge.JudgeRequest;
+import org.mavai.punit.api.judge.Judgement;
+
+/**
+ * Evaluates the checks that need the trial: input-aware checks and
+ * judged checks. The declarations ({@link Postcondition.InputAware},
+ * {@link Postcondition.Judged}) are the authors' values; running them
+ * against a trial is the criterion's business, and stays in this
+ * package with the criteria that do it.
+ */
+final class TrialChecks {
+
+    private TrialChecks() {
+    }
+
+    /** Checks the value against the trial's input. */
+    static <T> PostconditionResult check(
+            Postcondition.InputAware<T> aware, TrialContext trial, T value) {
+        String description = aware.description();
+        boolean required = aware.required();
+        InputCheck<T> check = aware.check();
+        Outcome<?> outcome;
+        try {
+            outcome = check.check(trial.input(description), value);
+        } catch (RuntimeException e) {
+            String reason = e.getMessage() != null
+                    ? e.getMessage()
+                    : e.getClass().getSimpleName();
+            return PostconditionResult.failed(description, reason, required);
+        }
+        return switch (outcome) {
+            case Outcome.Ok<?> ignored -> PostconditionResult.passed(description, required);
+            case Outcome.Fail<?> fail -> check.statesReason()
+                    ? PostconditionResult.failed(description, fail, required)
+                    : PostconditionResult.failed(description,
+                            "postcondition '" + description + "' returned false for value: "
+                                    + value,
+                            required);
+        };
+    }
+
+    /**
+     * Whether a judged check applies to the trial: always, unless it
+     * has a rubric source that yields no rubric for the input.
+     */
+    static boolean appliesTo(Postcondition.Judged<?> judged, TrialContext trial) {
+        return judged.rubric()
+                .map(source -> source.appliesTo(trial.input(judged.description())))
+                .orElse(true);
+    }
+
+    /**
+     * Asks the judge about one value.
+     *
+     * @throws JudgeDefectException when the judge throws or returns
+     *     nothing
+     */
+    static <T> PostconditionResult ask(Postcondition.Judged<T> judged, TrialContext trial, T value) {
+        String description = judged.description();
+        boolean required = judged.required();
+        Judge judge = judged.judge();
+        String judgedText = judged.response().apply(value);
+        if (judgedText == null) {
+            // The part of the response this check judges is absent:
+            // the check fails, and the judge is not asked.
+            return PostconditionResult.failed(description,
+                    "the part of the response to judge is absent", required);
+        }
+        JudgeRequest request = JudgeRequest.of(trial.judgedInput(description), judgedText);
+        Optional<RubricSource> rubric = judged.rubric();
+        if (rubric.isPresent()) {
+            Optional<String> text = rubric.get().rubricFor(trial.input(description));
+            if (text.isPresent()) {
+                request = request.withRubric(text.get());
+            }
+        }
+        JudgeAnswer answered;
+        try {
+            answered = judge.judge(request, TokenTracker.create());
+        } catch (JudgeDefectException stated) {
+            throw stated;
+        } catch (RuntimeException e) {
+            throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
+        }
+        if (answered == null) {
+            throw new JudgeDefectException(judge.name(), "returned no answer", null);
+        }
+        return switch (answered.judgement()) {
+            case Outcome.Fail<Judgement> undelivered -> PostconditionResult.judged(
+                    description, undelivered, required,
+                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered));
+            case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
+                case Judgement.Pass pass -> PostconditionResult.judged(
+                        description, Outcome.ok(), required,
+                        finding(judge, JudgeFinding.Kind.PASSED, answered));
+                case Judgement.Fail fail -> PostconditionResult.judged(
+                        description, Outcome.fail(description, fail.explanation()), required,
+                        finding(judge, JudgeFinding.Kind.FAILED, answered));
+                case Judgement.CannotJudge cannot -> PostconditionResult.judged(
+                        description, Outcome.fail(description, cannot.explanation()), required,
+                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered));
+            };
+        };
+    }
+
+    /** The result of a judged check for a trial in which the judge was not asked. */
+    static PostconditionResult skipped(Postcondition.Judged<?> judged) {
+        String description = judged.description();
+        return PostconditionResult.judged(
+                description,
+                Outcome.fail(description, "not asked: the trial had already failed"),
+                judged.required(),
+                new JudgeFinding(judged.judge().name(), JudgeFinding.Kind.SKIPPED));
+    }
+
+    private static JudgeFinding finding(Judge judge, JudgeFinding.Kind kind, JudgeAnswer answered) {
+        return new JudgeFinding(judge.name(), kind, answered.attempts(),
+                answered.status().orElse(JudgeFinding.NO_STATUS));
+    }
+}

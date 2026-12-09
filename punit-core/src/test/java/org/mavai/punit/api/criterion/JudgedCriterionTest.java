@@ -15,11 +15,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
 import org.mavai.punit.api.TokenTracker;
-import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
@@ -74,7 +74,7 @@ class JudgedCriterionTest {
     }
 
     private static TrialContext trial(Object input) {
-        return TrialContext.of(input, () -> String.valueOf(input), judge -> TokenTracker.create());
+        return TrialContext.of(input, () -> String.valueOf(input));
     }
 
     private static CriterionSampleResult evaluate(Decl<String> decl, String response) {
@@ -469,6 +469,43 @@ class JudgedCriterionTest {
                     .isEqualTo(CriterionSampleOutcome.FAIL);
             assertThat(safeAdvice.asked).isEmpty();
             assertThat(equivalent.asked).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("a declaration lists every check it declares")
+    class Inspection {
+
+        @Test
+        @DisplayName("plain, input-aware and judged checks, in declaration order")
+        void criterionDeclListsEveryKind() {
+            ScriptedJudge judge = ScriptedJudge.answering(Judgement.pass());
+            CriterionDecl<String> decl = meeting().<String>passRate(0.9)
+                    .where("non-empty", r -> !r.isEmpty())
+                    .where("echoes", InputCheck.<String>forInputs((input, r) -> r.contains(
+                            String.valueOf(input))))
+                    .judgedBy(judge);
+
+            assertThat(decl.postconditions())
+                    .extracting(p -> p.getClass().getSimpleName())
+                    .containsExactly("Leaf", "InputAware", "Judged");
+            assertThat(((Postcondition.Judged<String>) decl.postconditions().get(2)).judge())
+                    .isSameAs(judge);
+        }
+
+        @Test
+        @DisplayName("the same after a transform")
+        void transformingDeclListsEveryKind() {
+            TransformingDecl<String, String> decl = meeting().<String>passRate(0.9)
+                    .transforming(r -> Outcome.ok(r.trim()))
+                    .where("non-empty", r -> !r.isEmpty())
+                    .where("echoes", InputCheck.<String>forInputs((input, r) -> r.contains(
+                            String.valueOf(input))))
+                    .judgedBy(ScriptedJudge.answering(Judgement.pass()));
+
+            assertThat(decl.postconditions())
+                    .extracting(p -> p.getClass().getSimpleName())
+                    .containsExactly("Leaf", "InputAware", "Judged");
         }
     }
 }

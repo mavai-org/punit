@@ -118,15 +118,12 @@ public final class CriterionDecl<O> implements Decl<O> {
         return posture;
     }
 
-    /** Named postconditions in declaration order. May be empty. */
-    public List<NamedPostcondition<O>> postconditions() {
-        List<NamedPostcondition<O>> named = new ArrayList<>();
-        for (Postcondition<O> p : postconditions) {
-            if (p instanceof Postcondition.Leaf<O> leaf) {
-                named.add(new NamedPostcondition<>(leaf.description(), leaf.check(), leaf.required()));
-            }
-        }
-        return List.copyOf(named);
+    /**
+     * The postconditions, every kind, in declaration order: plain, matching,
+     * input-aware and judged checks alike. May be empty.
+     */
+    public List<Postcondition<O>> postconditions() {
+        return postconditions;
     }
 
     /** The declared optional-check failure budget, when one is declared. */

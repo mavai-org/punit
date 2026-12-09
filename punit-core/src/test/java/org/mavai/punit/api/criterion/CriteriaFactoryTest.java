@@ -83,7 +83,7 @@ class CriteriaFactoryTest {
 
             assertThat(decl.name()).hasValue("parseable-json");
             assertThat(decl.postconditions()).hasSize(1);
-            assertThat(decl.postconditions().get(0).name()).isEqualTo("parseable");
+            assertThat(decl.postconditions().get(0).description()).isEqualTo("parseable");
         }
     }
 

@@ -30,12 +30,12 @@ public final class Judging {
     }
 
     /** The judging of a run with no judge. */
-    public static Judging none() {
+    static Judging none() {
         return NONE;
     }
 
     /** What the judges the criteria name did over the summary's trials. */
-    public static Judging of(SampleSummary<?> summary, List<? extends Criterion<?>> criteria) {
+    static Judging of(SampleSummary<?> summary, List<? extends Criterion<?>> criteria) {
         Map<String, List<JudgeActivity>> byCriterion = new LinkedHashMap<>();
         for (Criterion<?> criterion : criteria) {
             List<JudgeActivity> judges = JudgeActivity.of(criterion, summary);
@@ -60,7 +60,7 @@ public final class Judging {
      * This judging with the defect that stopped the run, counted against
      * the judge it names in the criterion it was asked for.
      */
-    public Judging stoppedBy(JudgeStop stop) {
+    Judging stoppedBy(JudgeStop stop) {
         Objects.requireNonNull(stop, "stop");
         Map<String, List<JudgeActivity>> withStop = new LinkedHashMap<>(byCriterion);
         withStop.computeIfPresent(stop.criterionId(), (id, judges) -> judges.stream()

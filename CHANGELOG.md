@@ -83,6 +83,18 @@ carry them.
   declared exemptions beside the earlier ones, because they concern a
   judge's own `pacing:` and `budget:`, which this reader does not read
   yet.
+- **`CriterionDecl.postconditions()` and `TransformingDecl.postconditions()`
+  return every check declared** (`List<Postcondition<O>>`): plain, matching,
+  input-aware and judged alike. They returned `NamedPostcondition` views,
+  which cannot represent the new kinds; `NamedPostcondition` is removed.
+  Read a check's name with `description()`.
+- **Evaluating input-aware and judged checks is the framework's own
+  business.** `TrialContext` lives in `org.mavai.punit.api.criterion` and
+  is opaque: a contract builds one per trial with `TrialContext.of(input,
+  judgedInput)`, and only the framework's criteria read it. The
+  `Postcondition.Judged` and `InputAware` declarations expose what they
+  declare (`judge()`, `response()`, `rubric()`; `check()`), not how they
+  are run. The factories that aggregate a run's judging are not public.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

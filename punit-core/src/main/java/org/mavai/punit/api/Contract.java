@@ -20,6 +20,7 @@ import org.mavai.punit.api.criterion.Decl;
 import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.LatencyCriterion;
 import org.mavai.punit.api.criterion.RubricSource;
+import org.mavai.punit.api.criterion.TrialContext;
 
 /**
  * The operational layer of a service contract: how to invoke the service for
@@ -369,7 +370,7 @@ public interface Contract<I, O> {
     }
 
     private TrialContext trialContext(I input) {
-        return TrialContext.of(input, () -> judgedInput(input), judge -> TokenTracker.create());
+        return TrialContext.of(input, () -> judgedInput(input));
     }
 
     private ClauseEvaluation evaluateClauses(O value, Optional<O> expected, TrialContext trial) {

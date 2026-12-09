@@ -2,7 +2,6 @@ package org.mavai.punit.api.criterion;
 
 import java.util.Optional;
 
-import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 
 /**

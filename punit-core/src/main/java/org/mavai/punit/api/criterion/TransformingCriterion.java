@@ -7,7 +7,6 @@ import java.util.function.Function;
 
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
-import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 
 /**

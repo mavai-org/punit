@@ -126,7 +126,7 @@ public record JudgeActivity(
      * This activity with the request that stopped the run: one more
      * undelivered judgement, and its error.
      */
-    public JudgeActivity stoppedBy(JudgeStop stop) {
+    JudgeActivity stoppedBy(JudgeStop stop) {
         boolean stated = errors.size() < CAP;
         List<Error> withStop = new ArrayList<>(errors);
         if (stated) {
@@ -142,7 +142,7 @@ public record JudgeActivity(
      * What each judge the criterion names did over the summary's trials,
      * in the order the criterion first names them.
      */
-    public static List<JudgeActivity> of(Criterion<?> criterion, SampleSummary<?> summary) {
+    static List<JudgeActivity> of(Criterion<?> criterion, SampleSummary<?> summary) {
         Map<String, Tally> tallies = new LinkedHashMap<>();
         for (Judge judge : criterion.judges()) {
             tallies.computeIfAbsent(judge.name(),

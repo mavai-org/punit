@@ -204,7 +204,7 @@ public record ProbabilisticTestResult(
      *     a run it never decided
      * @param judging what the judges did, with the stop
      */
-    public static ProbabilisticTestResult stopped(
+    static ProbabilisticTestResult stopped(
             FactorBundle factors,
             TestIntent intent,
             Optional<String> contractRef,

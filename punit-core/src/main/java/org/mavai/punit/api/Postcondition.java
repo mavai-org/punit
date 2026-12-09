@@ -10,11 +10,6 @@ import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.RubricSource;
 import org.mavai.punit.api.criterion.ValueMatcher;
 import org.mavai.punit.api.judge.Judge;
-import org.mavai.punit.api.judge.JudgeAnswer;
-import org.mavai.punit.api.judge.JudgeDefectException;
-import org.mavai.punit.api.judge.JudgeFinding;
-import org.mavai.punit.api.judge.JudgeRequest;
-import org.mavai.punit.api.judge.Judgement;
 
 /**
  * A named predicate over a single sample's produced value. A
@@ -255,8 +250,8 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
 
     /**
      * A deterministic check that sees the trial's input as well as the
-     * value under check. The engine routes it through
-     * {@link #check(Object, Object)} with the input of the trial.
+     * value under check. Its criterion evaluates it with the input of
+     * the trial.
      *
      * @param description human-readable description of the check
      * @param check the check over an input and a value
@@ -271,28 +266,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             if (description.isBlank()) {
                 throw new IllegalArgumentException("description must not be blank");
             }
-        }
-
-        /** Checks the value against the trial's input. */
-        public PostconditionResult check(Object input, T value) {
-            Outcome<?> outcome;
-            try {
-                outcome = check.check(input, value);
-            } catch (RuntimeException e) {
-                String reason = e.getMessage() != null
-                        ? e.getMessage()
-                        : e.getClass().getSimpleName();
-                return PostconditionResult.failed(description, reason, required);
-            }
-            return switch (outcome) {
-                case Outcome.Ok<?> ignored -> PostconditionResult.passed(description, required);
-                case Outcome.Fail<?> fail -> check.statesReason()
-                        ? PostconditionResult.failed(description, fail, required)
-                        : PostconditionResult.failed(description,
-                                "postcondition '" + description + "' returned false for value: "
-                                        + value,
-                                required);
-            };
         }
 
         @Override
@@ -314,9 +287,9 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
     }
 
     /**
-     * A check put to a {@link Judge}. The engine asks the judge through
-     * {@link #ask(TrialContext, Object)}, and does not ask at all for a
-     * trial that has already failed its criterion.
+     * A check put to a {@link Judge}. Its criterion asks the judge for
+     * each trial, and does not ask at all for a trial that has already
+     * failed the criterion.
      *
      * <p>A judged check with a rubric source applies only to the inputs
      * the source yields a rubric for.
@@ -362,9 +335,14 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             return judge;
         }
 
-        /** Whether this check gives its judge a rubric. */
-        public boolean hasRubric() {
-            return rubric != null;
+        /** The part of the value under check the judge is sent, as text. */
+        public Function<T, String> response() {
+            return response;
+        }
+
+        /** Where the judge's rubric comes from; empty when it takes none. */
+        public Optional<RubricSource> rubric() {
+            return Optional.ofNullable(rubric);
         }
 
         @Override
@@ -375,80 +353,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
         @Override
         public boolean required() {
             return required;
-        }
-
-        /**
-         * Whether this check applies to the trial: always, unless it
-         * has a rubric source that yields no rubric for the input.
-         */
-        public boolean appliesTo(TrialContext trial) {
-            return rubric == null || rubric.appliesTo(trial.input(description()));
-        }
-
-        /**
-         * Asks the judge about one value.
-         *
-         * @throws JudgeDefectException when the judge throws or returns
-         *     nothing
-         */
-        public PostconditionResult ask(TrialContext trial, T value) {
-            String description = description();
-            String judgedText = response.apply(value);
-            if (judgedText == null) {
-                // The part of the response this check judges is absent:
-                // the check fails, and the judge is not asked.
-                return PostconditionResult.failed(description,
-                        "the part of the response to judge is absent", required);
-            }
-            JudgeRequest request = JudgeRequest.of(trial.judgedInput(description), judgedText);
-            if (rubric != null) {
-                Optional<String> text = rubric.rubricFor(trial.input(description));
-                if (text.isPresent()) {
-                    request = request.withRubric(text.get());
-                }
-            }
-            JudgeAnswer answered;
-            try {
-                answered = judge.judge(request, trial.trackerFor(judge));
-            } catch (JudgeDefectException stated) {
-                throw stated;
-            } catch (RuntimeException e) {
-                throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
-            }
-            if (answered == null) {
-                throw new JudgeDefectException(judge.name(), "returned no answer", null);
-            }
-            return switch (answered.judgement()) {
-                case Outcome.Fail<Judgement> undelivered -> PostconditionResult.judged(
-                        description, undelivered, required,
-                        finding(JudgeFinding.Kind.UNDELIVERED, answered));
-                case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
-                    case Judgement.Pass pass -> PostconditionResult.judged(
-                            description, Outcome.ok(), required,
-                            finding(JudgeFinding.Kind.PASSED, answered));
-                    case Judgement.Fail fail -> PostconditionResult.judged(
-                            description, Outcome.fail(description, fail.explanation()), required,
-                            finding(JudgeFinding.Kind.FAILED, answered));
-                    case Judgement.CannotJudge cannot -> PostconditionResult.judged(
-                            description, Outcome.fail(description, cannot.explanation()), required,
-                            finding(JudgeFinding.Kind.CANNOT_JUDGE, answered));
-                };
-            };
-        }
-
-        private JudgeFinding finding(JudgeFinding.Kind kind, JudgeAnswer answered) {
-            return new JudgeFinding(judge.name(), kind, answered.attempts(),
-                    answered.status().orElse(JudgeFinding.NO_STATUS));
-        }
-
-        /** The result for a trial in which the judge was not asked. */
-        public PostconditionResult skipped() {
-            String description = description();
-            return PostconditionResult.judged(
-                    description,
-                    Outcome.fail(description, "not asked: the trial had already failed"),
-                    required,
-                    new JudgeFinding(judge.name(), JudgeFinding.Kind.SKIPPED));
         }
 
         @Override

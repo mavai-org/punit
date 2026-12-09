@@ -7,7 +7,6 @@ import java.util.Optional;
 
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
-import org.mavai.punit.api.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeDefectException;
 
@@ -184,16 +183,16 @@ final class DirectCriterion<O> implements Criterion<O> {
                                         + "type must implement org.mavai.punit.api.Expected.")),
                         value));
                 case Postcondition.InputAware<T> aware ->
-                        List.of(aware.check(trial.input(aware.description()), value));
+                        List.of(TrialChecks.check(aware, trial, value));
                 case Postcondition.Judged<T> judged -> {
-                    if (!judged.appliesTo(trial)) {
+                    if (!TrialChecks.appliesTo(judged, trial)) {
                         yield List.of();
                     }
                     if (definitelyFailed) {
-                        yield List.of(judged.skipped());
+                        yield List.of(TrialChecks.skipped(judged));
                     }
                     try {
-                        yield List.of(judged.ask(trial, value));
+                        yield List.of(TrialChecks.ask(judged, trial, value));
                     } catch (JudgeDefectException defect) {
                         throw defect.inCriterion(id);
                     }

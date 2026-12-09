@@ -104,15 +104,12 @@ public final class TransformingDecl<O, T> implements Decl<O> {
         return posture;
     }
 
-    /** Named post-transform postconditions in declaration order. May be empty. */
-    public List<NamedPostcondition<T>> postconditions() {
-        List<NamedPostcondition<T>> named = new ArrayList<>();
-        for (Postcondition<T> p : postconditions) {
-            if (p instanceof Postcondition.Leaf<T> leaf) {
-                named.add(new NamedPostcondition<>(leaf.description(), leaf.check(), leaf.required()));
-            }
-        }
-        return List.copyOf(named);
+    /**
+     * The post-transform postconditions, every kind, in declaration order: plain, matching,
+     * input-aware and judged checks alike. May be empty.
+     */
+    public List<Postcondition<T>> postconditions() {
+        return postconditions;
     }
 
     /** The declared optional-check failure budget, when one is declared. */
