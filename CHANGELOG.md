@@ -115,8 +115,7 @@ carry them.
   `rubric(...)` and `perInput(...)` (and the factories behind them,
   `RubricSource.of` and `InputCheck.of`) remember the contract that made
   them. A trial run under any other contract refuses the check with a
-  message naming both, instead of handing it an input of the wrong type;
-  the refusal stops the run rather than failing the sample. Sources and
+  message naming both, instead of handing it an input of the wrong type. Sources and
   checks made over untyped inputs (`forInputs`, `satisfying`,
   `noRubricFor`) serve any contract.
 - **`punitVerify` fails the build on a run a broken judge stopped**, as it
@@ -126,6 +125,12 @@ carry them.
   `VerdictVerifier.FailedVerdict` carries the verdict as an
   `Optional<PUnitVerdict>`, empty for such a run, and the record's
   `reason`.
+- **A criterion that cannot be evaluated as declared ends the run under
+  every exception policy** (`CriterionDefectException`, an
+  `IllegalStateException`): a check made for another contract, a whole
+  value or input sent to a judge that is not text, a matching check with no
+  expected value. Under `FAIL_SAMPLE` these were counted as failed samples,
+  against the service.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

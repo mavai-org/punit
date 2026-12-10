@@ -15,6 +15,7 @@ import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
 import org.mavai.punit.api.TestIntent;
+import org.mavai.punit.api.criterion.CriterionDefectException;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.spec.BaselineProvider;
@@ -299,6 +300,11 @@ public final class Engine {
             // failure of the service.
             if (throwable instanceof JudgeDefectException defect) {
                 defect.criterion().ifPresent(criterion -> recordStop(index, defect, criterion));
+                throw defect;
+            }
+            // A criterion that cannot be evaluated as declared is a defect
+            // of the test, never a failed sample.
+            if (throwable instanceof CriterionDefectException defect) {
                 throw defect;
             }
             if (exceptionPolicy == ExceptionPolicy.ABORT_TEST) {

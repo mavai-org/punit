@@ -66,7 +66,7 @@ public final class TrialContext {
     Object input(String check, Class<?> madeBy) {
         requirePresent(check);
         if (madeBy != null && madeBy != contract) {
-            throw new IllegalStateException(
+            throw new CriterionDefectException(
                     "The check '" + check + "' was made by " + madeBy.getName()
                             + " for its own input type, and this trial runs under "
                             + contract.getName() + ". Make the check with this contract's "
@@ -89,7 +89,7 @@ public final class TrialContext {
 
     private void requirePresent(String check) {
         if (!present) {
-            throw new IllegalStateException(
+            throw new CriterionDefectException(
                     "The check '" + check + "' needs the trial's input, and this evaluation "
                             + "has none. Evaluate the criterion through its contract, which "
                             + "supplies the input.");

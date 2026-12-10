@@ -14,6 +14,7 @@ import org.mavai.punit.api.Sampling;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.TokenTracker;
 import org.mavai.punit.api.criterion.Criteria;
+import org.mavai.punit.api.criterion.CriterionDefectException;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeDefectException;
@@ -166,6 +167,35 @@ class JudgedTrialsEngineIntegrationTest {
         Experiment spec = Experiment.measuring(sampling, new Factors()).build();
         new Engine().run(spec);
         return spec;
+    }
+
+    /** Draws its judge's rubric from a source another contract made. */
+    private static final class BorrowedRubric implements ServiceContract<Factors, String, String> {
+        private final Judge judge;
+
+        BorrowedRubric(Judge judge) {
+            this.judge = judge;
+        }
+
+        @Override public Criteria<String> criteria() {
+            return meeting().<String>passRate(0.5)
+                    .judgedBy(judge, new Advice(judge, 0.5).rubric(input -> "Not under 16."));
+        }
+
+        @Override public Outcome<String> invoke(String input, TokenTracker tracker) {
+            return Outcome.ok("Not under 16.");
+        }
+    }
+
+    @Test
+    @DisplayName("a criterion that cannot be evaluated as declared ends the run even under FAIL_SAMPLE")
+    void criterionDefectEndsTheRun() {
+        BorrowedRubric contract = new BorrowedRubric(judge(Judgement::pass));
+
+        assertThatExceptionOfType(CriterionDefectException.class)
+                .isThrownBy(() -> measure(contract, ExceptionPolicy.FAIL_SAMPLE,
+                        "Can children take aspirin?"))
+                .withMessageContaining(Advice.class.getName());
     }
 
     @Test

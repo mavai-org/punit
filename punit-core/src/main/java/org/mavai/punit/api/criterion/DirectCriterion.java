@@ -190,7 +190,7 @@ final class DirectCriterion<O> implements Criterion<O> {
         return switch (p) {
             case Postcondition.Leaf<T> leaf -> Optional.of(leaf.evaluate(value));
             case Postcondition.Matching<T> m -> Optional.of(m.match(
-                    expected.orElseThrow(() -> new IllegalStateException(
+                    expected.orElseThrow(() -> new CriterionDefectException(
                             "criterion '" + id + "' has matching postcondition '"
                                     + m.description() + "' but no expected value was "
                                     + "supplied; the sampling-construction guard "

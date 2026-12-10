@@ -15,6 +15,7 @@ import org.mavai.outcome.Outcome.Ok;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionDecl;
+import org.mavai.punit.api.criterion.CriterionDefectException;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
 import org.mavai.punit.api.criterion.Decl;
 import org.mavai.punit.api.criterion.InputCheck;
@@ -259,14 +260,14 @@ public interface Contract<I, O> {
      * method, because only its author knows which part of a typed input
      * the service was sent.
      *
-     * @throws IllegalStateException by default, for an input that is
+     * @throws CriterionDefectException by default, for an input that is
      *     not a {@code String}
      */
     default String judgedInput(I input) {
         if (input instanceof String text) {
             return text;
         }
-        throw new IllegalStateException(
+        throw new CriterionDefectException(
                 "A judge is sent the input as text, and this contract's input is "
                         + (input == null ? "null" : "a " + input.getClass().getSimpleName())
                         + ". Override judgedInput(input) to return what the service was sent.");
@@ -350,7 +351,7 @@ public interface Contract<I, O> {
     private void requireMatchingCompatible(I input) {
         for (Criterion<O> criterion : effectiveCriteria()) {
             if (criterion.requiresExpected()) {
-                throw new IllegalStateException(
+                throw new CriterionDefectException(
                         "Criterion '" + criterion.id() + "' declares .matchedBy(...), "
                                 + "which requires the sampling's input type to implement "
                                 + "org.mavai.punit.api.Expected. The current input is of "

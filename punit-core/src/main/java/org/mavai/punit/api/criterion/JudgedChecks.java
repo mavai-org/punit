@@ -63,7 +63,7 @@ final class JudgedChecks {
             if (value instanceof String text) {
                 return text;
             }
-            throw new IllegalStateException(
+            throw new CriterionDefectException(
                     "Judge '" + judge.name() + "' is sent the response as text, and this "
                             + "criterion's value is "
                             + (value == null ? "null" : "a " + value.getClass().getSimpleName())
