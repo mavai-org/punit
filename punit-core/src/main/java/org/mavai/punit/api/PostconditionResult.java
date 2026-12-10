@@ -10,23 +10,56 @@ import org.mavai.punit.api.judge.JudgeFinding;
  * The result of evaluating one postcondition against a service contract's raw
  * result.
  *
+ * <p>A result has one {@link Status}. A check that is not judged either
+ * passed or failed. A judged check also may end undecided (its judge
+ * reached no decision) or skipped (its judge was not asked); the
+ * {@link #finding() finding} says which, and the outcome then carries
+ * the reason no decision was reached. The constructor refuses an
+ * outcome that contradicts the finding.
+ *
  * @param description human-readable description of what was checked
- * @param outcome the check's outcome — {@link Outcome.Ok} if the
- *                postcondition held, {@link Outcome.Fail} otherwise
- *                (the failure carries the reason)
+ * @param outcome {@link Outcome.Ok} if the postcondition held; otherwise
+ *                a {@link Outcome.Fail} carrying why it did not: the
+ *                failure, or why a judge reached no decision
+ * @param required whether the check is required
+ * @param finding the judge's finding for a judged check; {@code null}
+ *                for a check that is not judged
  */
 public record PostconditionResult(String description, Outcome<?> outcome, boolean required,
-        Optional<JudgeFinding> judge) {
+        JudgeFinding finding) {
+
+    /** How a check ended for one trial. */
+    public enum Status {
+
+        /** The check held. */
+        PASSED,
+
+        /** The check did not hold. */
+        FAILED,
+
+        /**
+         * A judge was asked and reached no decision: it answered that
+         * it cannot judge, or delivered nothing usable.
+         */
+        UNDECIDED,
+
+        /** A judge was not asked, the trial having already failed. */
+        SKIPPED
+    }
 
     public PostconditionResult {
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(outcome, "outcome");
-        Objects.requireNonNull(judge, "judge");
+        if (finding != null && (finding.kind() == JudgeFinding.Kind.PASSED) != outcome.isOk()) {
+            throw new IllegalArgumentException("a judged check's outcome is "
+                    + (outcome.isOk() ? "a pass" : "a failure") + " but its finding is "
+                    + finding.kind());
+        }
     }
 
     /** The result of a check that is not judged. */
     public PostconditionResult(String description, Outcome<?> outcome, boolean required) {
-        this(description, outcome, required, Optional.empty());
+        this(description, outcome, required, null);
     }
 
     /**
@@ -36,11 +69,31 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      *     carrying the judge's explanation, or the reason nothing was
      *     delivered
      * @param finding which judge, and how the check ended
+     * @throws IllegalArgumentException when the outcome contradicts the
+     *     finding
      */
     public static PostconditionResult judged(String description, Outcome<?> outcome,
             boolean required, JudgeFinding finding) {
         Objects.requireNonNull(finding, "finding");
-        return new PostconditionResult(description, outcome, required, Optional.of(finding));
+        return new PostconditionResult(description, outcome, required, finding);
+    }
+
+    /** The judge's finding; empty for a check that is not judged. */
+    public Optional<JudgeFinding> judge() {
+        return Optional.ofNullable(finding);
+    }
+
+    /** How the check ended. */
+    public Status status() {
+        if (finding == null) {
+            return outcome.isOk() ? Status.PASSED : Status.FAILED;
+        }
+        return switch (finding.kind()) {
+            case PASSED -> Status.PASSED;
+            case FAILED -> Status.FAILED;
+            case CANNOT_JUDGE, UNDELIVERED -> Status.UNDECIDED;
+            case SKIPPED -> Status.SKIPPED;
+        };
     }
 
     /** A required check's result — the default. */
@@ -49,7 +102,7 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
     }
 
     public boolean passed() {
-        return outcome.isOk();
+        return status() == Status.PASSED;
     }
 
     /**
@@ -58,8 +111,7 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * has not failed the check.
      */
     public boolean failed() {
-        return outcome.isFail()
-                && judge.map(finding -> finding.kind() == JudgeFinding.Kind.FAILED).orElse(true);
+        return status() == Status.FAILED;
     }
 
     /**
@@ -67,12 +119,12 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * that it cannot judge, or delivered nothing usable.
      */
     public boolean undecided() {
-        return judge.map(finding -> finding.kind().undecided()).orElse(false);
+        return status() == Status.UNDECIDED;
     }
 
     /** Whether a judge was not asked, the trial having already failed. */
     public boolean skipped() {
-        return judge.map(finding -> finding.kind() == JudgeFinding.Kind.SKIPPED).orElse(false);
+        return status() == Status.SKIPPED;
     }
 
     /**
