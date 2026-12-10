@@ -135,7 +135,7 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                         case FAILED -> tally.failed++;
                         case SKIPPED -> tally.skipped++;
                         case UNDECIDED -> {
-                            if (check.finding().kind() == JudgeFinding.Kind.CANNOT_JUDGE) {
+                            if (check.judge().orElseThrow().kind() == JudgeFinding.Kind.CANNOT_JUDGE) {
                                 tally.cannotJudge++;
                             } else {
                                 tally.undelivered++;

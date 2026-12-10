@@ -2,6 +2,7 @@ package org.mavai.punit.api.criterion;
 
 import java.util.Optional;
 
+import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
@@ -103,31 +104,36 @@ final class TrialChecks {
             throw new JudgeDefectException(judge.name(), "returned no answer", null);
         }
         return switch (answered.judgement()) {
-            case Outcome.Fail<Judgement> undelivered -> PostconditionResult.judged(
-                    description, undelivered, required,
-                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered));
+            case Outcome.Fail<Judgement> undelivered -> new PostconditionResult.Judged(
+                    description, required,
+                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered),
+                    Optional.of(undelivered.failure()));
             case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
-                case Judgement.Pass pass -> PostconditionResult.judged(
-                        description, Outcome.ok(), required,
-                        finding(judge, JudgeFinding.Kind.PASSED, answered));
-                case Judgement.Fail fail -> PostconditionResult.judged(
-                        description, Outcome.fail(description, fail.explanation()), required,
-                        finding(judge, JudgeFinding.Kind.FAILED, answered));
-                case Judgement.CannotJudge cannot -> PostconditionResult.judged(
-                        description, Outcome.fail(description, cannot.explanation()), required,
-                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered));
+                case Judgement.Pass pass -> new PostconditionResult.Judged(
+                        description, required,
+                        finding(judge, JudgeFinding.Kind.PASSED, answered), Optional.empty());
+                case Judgement.Fail fail -> new PostconditionResult.Judged(
+                        description, required,
+                        finding(judge, JudgeFinding.Kind.FAILED, answered),
+                        Optional.of(explanation(description, fail.explanation())));
+                case Judgement.CannotJudge cannot -> new PostconditionResult.Judged(
+                        description, required,
+                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered),
+                        Optional.of(explanation(description, cannot.explanation())));
             };
         };
     }
 
     /** The result of a judged check for a trial in which the judge was not asked. */
     static PostconditionResult skipped(Postcondition.Judged<?> judged) {
-        String description = judged.description();
-        return PostconditionResult.judged(
-                description,
-                Outcome.fail(description, "not asked: the trial had already failed"),
-                judged.required(),
-                new JudgeFinding(judged.judge().name(), JudgeFinding.Kind.SKIPPED));
+        return new PostconditionResult.Judged(judged.description(), judged.required(),
+                new JudgeFinding(judged.judge().name(), JudgeFinding.Kind.SKIPPED),
+                Optional.empty());
+    }
+
+    /** A judge's explanation as the failure it carries, named by the check. */
+    private static Failure explanation(String description, String explanation) {
+        return ((Outcome.Fail<?>) Outcome.fail(description, explanation)).failure();
     }
 
     private static JudgeFinding finding(Judge judge, JudgeFinding.Kind kind, JudgeAnswer answered) {

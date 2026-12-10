@@ -131,6 +131,16 @@ carry them.
   value or input sent to a judge that is not text, a matching check with no
   expected value. Under `FAIL_SAMPLE` these were counted as failed samples,
   against the service.
+- **`PostconditionResult` is a sealed type of two kinds.** `Checked` is the
+  result of a check that is not judged (`description`, `outcome`,
+  `required`, as the record had); `Judged` is the result of a judged check,
+  whose `JudgeFinding` decides its `status()` and which states a `reason`
+  only for a fail, a cannot-judge or an undelivered judgement. A skipped or
+  undecided judged check is no longer stored as a failed outcome:
+  `failure()`, `failureReason()` and `failureName()` are empty for it.
+  Construct a plain result with `new PostconditionResult.Checked(...)` or
+  the `passed(...)` / `failed(...)` factories, which are unchanged;
+  `outcome()` is on `Checked` only.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

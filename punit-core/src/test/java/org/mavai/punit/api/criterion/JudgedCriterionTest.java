@@ -148,7 +148,10 @@ class JudgedCriterionTest {
 
             assertThat(result.outcome()).isEqualTo(CriterionSampleOutcome.UNDECIDED);
             assertThat(kindOf(result, 0)).isEqualTo(JudgeFinding.Kind.UNDELIVERED);
-            assertThat(result.postconditionResults().get(0).failureName()).contains("rate-limited");
+            PostconditionResult check = result.postconditionResults().get(0);
+            assertThat(check.failureName()).as("an undelivered judgement is no failure").isEmpty();
+            assertThat(((PostconditionResult.Judged) check).reason())
+                    .map(failure -> failure.id().name()).contains("rate-limited");
         }
 
         @Test

@@ -3,6 +3,7 @@ package org.mavai.punit.api.criterion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,9 +15,11 @@ import org.mavai.punit.api.judge.JudgeFinding;
 class UndecidedByTest {
 
     private static PostconditionResult judged(String judge, JudgeFinding.Kind kind) {
-        return PostconditionResult.judged("judged by " + judge,
-                kind == JudgeFinding.Kind.PASSED ? Outcome.ok() : Outcome.fail("x", "no decision"),
-                true, new JudgeFinding(judge, kind));
+        return new PostconditionResult.Judged("judged by " + judge, true,
+                new JudgeFinding(judge, kind),
+                kind == JudgeFinding.Kind.PASSED
+                        ? Optional.empty()
+                        : Optional.of(((Outcome.Fail<?>) Outcome.fail("x", "no decision")).failure()));
     }
 
     @Test

@@ -3,8 +3,11 @@ package org.mavai.punit.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.util.Optional;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.PostconditionResult.Status;
 import org.mavai.punit.api.judge.JudgeFinding;
@@ -12,8 +15,11 @@ import org.mavai.punit.api.judge.JudgeFinding;
 @DisplayName("PostconditionResult")
 class PostconditionResultTest {
 
-    private static JudgeFinding finding(JudgeFinding.Kind kind) {
-        return new JudgeFinding("judge", kind);
+    private static final Optional<Failure> REASON =
+            Optional.of(((Outcome.Fail<?>) Outcome.fail("p", "reason")).failure());
+
+    private static PostconditionResult judged(JudgeFinding.Kind kind, Optional<Failure> reason) {
+        return new PostconditionResult.Judged("p", true, new JudgeFinding("judge", kind), reason);
     }
 
     @Test
@@ -21,44 +27,55 @@ class PostconditionResultTest {
     void plainStatus() {
         assertThat(PostconditionResult.passed("p").status()).isEqualTo(Status.PASSED);
         assertThat(PostconditionResult.failed("p", "no").status()).isEqualTo(Status.FAILED);
+        assertThat(PostconditionResult.failed("p", "no").failureReason()).contains("no");
         assertThat(PostconditionResult.passed("p").judge()).isEmpty();
     }
 
     @Test
     @DisplayName("a judged check's status follows its finding")
     void judgedStatus() {
-        Outcome<?> no = Outcome.fail("p", "reason");
-        assertThat(PostconditionResult.judged("p", Outcome.ok(), true,
-                finding(JudgeFinding.Kind.PASSED)).status()).isEqualTo(Status.PASSED);
-        assertThat(PostconditionResult.judged("p", no, true,
-                finding(JudgeFinding.Kind.FAILED)).status()).isEqualTo(Status.FAILED);
-        assertThat(PostconditionResult.judged("p", no, true,
-                finding(JudgeFinding.Kind.CANNOT_JUDGE)).status()).isEqualTo(Status.UNDECIDED);
-        assertThat(PostconditionResult.judged("p", no, true,
-                finding(JudgeFinding.Kind.UNDELIVERED)).status()).isEqualTo(Status.UNDECIDED);
-        assertThat(PostconditionResult.judged("p", no, true,
-                finding(JudgeFinding.Kind.SKIPPED)).status()).isEqualTo(Status.SKIPPED);
+        assertThat(judged(JudgeFinding.Kind.PASSED, Optional.empty()).status())
+                .isEqualTo(Status.PASSED);
+        assertThat(judged(JudgeFinding.Kind.FAILED, REASON).status()).isEqualTo(Status.FAILED);
+        assertThat(judged(JudgeFinding.Kind.CANNOT_JUDGE, REASON).status())
+                .isEqualTo(Status.UNDECIDED);
+        assertThat(judged(JudgeFinding.Kind.UNDELIVERED, REASON).status())
+                .isEqualTo(Status.UNDECIDED);
+        assertThat(judged(JudgeFinding.Kind.SKIPPED, Optional.empty()).status())
+                .isEqualTo(Status.SKIPPED);
     }
 
     @Test
-    @DisplayName("an undecided or skipped check has neither passed nor failed")
+    @DisplayName("an undecided or skipped check has neither passed nor failed, and states no failure")
     void undecidedIsNeither() {
-        PostconditionResult undecided = PostconditionResult.judged("p",
-                Outcome.fail("p", "cannot judge"), true, finding(JudgeFinding.Kind.CANNOT_JUDGE));
+        PostconditionResult undecided = judged(JudgeFinding.Kind.CANNOT_JUDGE, REASON);
         assertThat(undecided.passed()).isFalse();
         assertThat(undecided.failed()).isFalse();
         assertThat(undecided.undecided()).isTrue();
-        assertThat(undecided.failureReason()).contains("cannot judge");
+        assertThat(undecided.failure()).isEmpty();
+        assertThat(((PostconditionResult.Judged) undecided).reason()).isEqualTo(REASON);
+
+        PostconditionResult skipped = judged(JudgeFinding.Kind.SKIPPED, Optional.empty());
+        assertThat(skipped.failed()).isFalse();
+        assertThat(skipped.failureReason()).isEmpty();
     }
 
     @Test
-    @DisplayName("an outcome that contradicts the finding is refused")
-    void contradictionRefused() {
-        assertThatIllegalArgumentException().isThrownBy(() -> PostconditionResult.judged(
-                "p", Outcome.ok(), true, finding(JudgeFinding.Kind.FAILED)));
-        assertThatIllegalArgumentException().isThrownBy(() -> PostconditionResult.judged(
-                "p", Outcome.ok(), true, finding(JudgeFinding.Kind.SKIPPED)));
-        assertThatIllegalArgumentException().isThrownBy(() -> PostconditionResult.judged(
-                "p", Outcome.fail("p", "no"), true, finding(JudgeFinding.Kind.PASSED)));
+    @DisplayName("a judge's fail states the judge's explanation as its failure")
+    void judgedFailure() {
+        assertThat(judged(JudgeFinding.Kind.FAILED, REASON).failureReason()).contains("reason");
+    }
+
+    @Test
+    @DisplayName("a reason is required exactly where the finding calls for one")
+    void reasonFollowsTheFinding() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> judged(JudgeFinding.Kind.FAILED, Optional.empty()));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> judged(JudgeFinding.Kind.UNDELIVERED, Optional.empty()));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> judged(JudgeFinding.Kind.PASSED, REASON));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> judged(JudgeFinding.Kind.SKIPPED, REASON));
     }
 }

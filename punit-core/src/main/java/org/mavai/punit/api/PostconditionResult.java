@@ -3,6 +3,7 @@ package org.mavai.punit.api;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.judge.JudgeFinding;
 
@@ -10,26 +11,18 @@ import org.mavai.punit.api.judge.JudgeFinding;
  * The result of evaluating one postcondition against a service contract's raw
  * result.
  *
- * <p>A result has one {@link Status}. A check that is not judged either
- * passed or failed. A judged check also may end undecided (its judge
- * reached no decision) or skipped (its judge was not asked); the
- * {@link #finding() finding} says which, and the outcome then carries
- * the reason no decision was reached. The constructor refuses an
- * outcome that contradicts the finding.
- *
- * @param description human-readable description of what was checked
- * @param outcome {@link Outcome.Ok} if the postcondition held; otherwise
- *                a {@link Outcome.Fail} carrying why it did not: the
- *                failure, or why a judge reached no decision
- * @param required whether the check is required
- * @param finding the judge's finding for a judged check; {@code null}
- *                for a check that is not judged
+ * <p>A result is one of two kinds. A {@link Checked} result is that of a
+ * check that is not judged: its outcome says whether it held. A
+ * {@link Judged} result is that of a check put to a judge: the judge's
+ * {@link JudgeFinding finding} says how it ended, and the result carries
+ * a reason only where the finding calls for one. Each kind has one
+ * source for its {@link Status}.
  */
-public record PostconditionResult(String description, Outcome<?> outcome, boolean required,
-        JudgeFinding finding) {
+public sealed interface PostconditionResult
+        permits PostconditionResult.Checked, PostconditionResult.Judged {
 
     /** How a check ended for one trial. */
-    public enum Status {
+    enum Status {
 
         /** The check held. */
         PASSED,
@@ -47,61 +40,28 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
         SKIPPED
     }
 
-    public PostconditionResult {
-        Objects.requireNonNull(description, "description");
-        Objects.requireNonNull(outcome, "outcome");
-        if (finding != null && (finding.kind() == JudgeFinding.Kind.PASSED) != outcome.isOk()) {
-            throw new IllegalArgumentException("a judged check's outcome is "
-                    + (outcome.isOk() ? "a pass" : "a failure") + " but its finding is "
-                    + finding.kind());
-        }
-    }
+    /** Human-readable description of what was checked. */
+    String description();
 
-    /** The result of a check that is not judged. */
-    public PostconditionResult(String description, Outcome<?> outcome, boolean required) {
-        this(description, outcome, required, null);
-    }
-
-    /**
-     * The result of a judged check.
-     *
-     * @param outcome a pass for a judge's pass; otherwise a failure
-     *     carrying the judge's explanation, or the reason nothing was
-     *     delivered
-     * @param finding which judge, and how the check ended
-     * @throws IllegalArgumentException when the outcome contradicts the
-     *     finding
-     */
-    public static PostconditionResult judged(String description, Outcome<?> outcome,
-            boolean required, JudgeFinding finding) {
-        Objects.requireNonNull(finding, "finding");
-        return new PostconditionResult(description, outcome, required, finding);
-    }
-
-    /** The judge's finding; empty for a check that is not judged. */
-    public Optional<JudgeFinding> judge() {
-        return Optional.ofNullable(finding);
-    }
+    /** Whether the check is required; an optional check counts against its criterion's slack. */
+    boolean required();
 
     /** How the check ended. */
-    public Status status() {
-        if (finding == null) {
-            return outcome.isOk() ? Status.PASSED : Status.FAILED;
-        }
-        return switch (finding.kind()) {
-            case PASSED -> Status.PASSED;
-            case FAILED -> Status.FAILED;
-            case CANNOT_JUDGE, UNDELIVERED -> Status.UNDECIDED;
-            case SKIPPED -> Status.SKIPPED;
-        };
+    Status status();
+
+    /**
+     * The failure, for a check that failed; empty otherwise. For a check
+     * that is not judged this is the failure its {@link Outcome.Fail}
+     * carried; for a judged check, the judge's explanation.
+     */
+    Optional<Failure> failure();
+
+    /** The judge's finding; empty for a check that is not judged. */
+    default Optional<JudgeFinding> judge() {
+        return Optional.empty();
     }
 
-    /** A required check's result — the default. */
-    public PostconditionResult(String description, Outcome<?> outcome) {
-        this(description, outcome, true);
-    }
-
-    public boolean passed() {
+    default boolean passed() {
         return status() == Status.PASSED;
     }
 
@@ -110,7 +70,7 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * judge's fail: a judge that reached no decision, or was not asked,
      * has not failed the check.
      */
-    public boolean failed() {
+    default boolean failed() {
         return status() == Status.FAILED;
     }
 
@@ -118,64 +78,140 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * Whether a judge was asked and reached no decision: it answered
      * that it cannot judge, or delivered nothing usable.
      */
-    public boolean undecided() {
+    default boolean undecided() {
         return status() == Status.UNDECIDED;
     }
 
     /** Whether a judge was not asked, the trial having already failed. */
-    public boolean skipped() {
+    default boolean skipped() {
         return status() == Status.SKIPPED;
     }
 
     /**
-     * @return the failure reason, or empty if the postcondition passed
+     * @return the failure reason, or empty if the check did not fail
      */
-    public Optional<String> failureReason() {
-        return switch (outcome) {
-            case Outcome.Fail<?> f -> Optional.of(f.failure().message());
-            case Outcome.Ok<?> ignored -> Optional.empty();
-        };
+    default Optional<String> failureReason() {
+        return failure().map(Failure::message);
     }
 
     /**
-     * The failure's symbolic name. For a failed result this is the
-     * {@code name} field of the {@link org.mavai.outcome.Outcome.Fail
-     * Outcome.Fail} that produced the result — typically a stable
-     * identifier the author supplied when constructing
-     * {@code Outcome.fail(name, message)} (e.g. {@code "unknown-action"},
-     * {@code "empty-actions"}).
+     * The failure's symbolic name. For a check that is not judged this
+     * is the {@code name} field of the {@link Outcome.Fail} it returned —
+     * typically a stable identifier the author supplied when
+     * constructing {@code Outcome.fail(name, message)} (e.g.
+     * {@code "unknown-action"}, {@code "empty-actions"}).
      *
      * <p>Aggregators can bucket on the name to distinguish multiple
      * failure modes within a single clause description: one clause
      * called {@code "All actions known"} may emit several distinct
      * named failures across a run.
      *
-     * @return the failure name, or empty if the postcondition passed
+     * @return the failure name, or empty if the check did not fail
      */
-    public Optional<String> failureName() {
-        return switch (outcome) {
-            case Outcome.Fail<?> f -> Optional.of(f.failure().id().name());
-            case Outcome.Ok<?> ignored -> Optional.empty();
-        };
+    default Optional<String> failureName() {
+        return failure().map(f -> f.id().name());
     }
 
     /**
      * @return {@code "{description}: {reason}"} when failed,
-     *         just {@code description} when passed
+     *         just {@code description} otherwise
      */
-    public String failureMessage() {
+    default String failureMessage() {
         return failureReason()
-                .map(reason -> description + ": " + reason)
-                .orElse(description);
+                .map(reason -> description() + ": " + reason)
+                .orElse(description());
     }
 
-    public static PostconditionResult passed(String description) {
-        return new PostconditionResult(description, Outcome.ok());
+    /**
+     * The result of a check that is not judged.
+     *
+     * @param description human-readable description of what was checked
+     * @param outcome {@link Outcome.Ok} if the postcondition held,
+     *                {@link Outcome.Fail} otherwise (the failure carries
+     *                the reason)
+     * @param required whether the check is required
+     */
+    record Checked(String description, Outcome<?> outcome, boolean required)
+            implements PostconditionResult {
+
+        public Checked {
+            Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(outcome, "outcome");
+        }
+
+        @Override
+        public Status status() {
+            return outcome.isOk() ? Status.PASSED : Status.FAILED;
+        }
+
+        @Override
+        public Optional<Failure> failure() {
+            return switch (outcome) {
+                case Outcome.Fail<?> f -> Optional.of(f.failure());
+                case Outcome.Ok<?> ignored -> Optional.empty();
+            };
+        }
+    }
+
+    /**
+     * The result of a judged check. The finding decides its status; the
+     * reason is the judge's explanation for a fail or a cannot-judge,
+     * and the failed delivery for an undelivered judgement.
+     *
+     * @param description human-readable description of what was checked
+     * @param required whether the check is required
+     * @param finding which judge, and how the check ended
+     * @param reason why the check did not pass; present exactly when the
+     *               finding is a fail, a cannot-judge or an undelivered
+     *               judgement
+     */
+    record Judged(String description, boolean required, JudgeFinding finding,
+            Optional<Failure> reason) implements PostconditionResult {
+
+        public Judged {
+            Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(finding, "finding");
+            Objects.requireNonNull(reason, "reason");
+            boolean explained = switch (finding.kind()) {
+                case FAILED, CANNOT_JUDGE, UNDELIVERED -> true;
+                case PASSED, SKIPPED -> false;
+            };
+            if (reason.isPresent() != explained) {
+                throw new IllegalArgumentException("a judged check that ended "
+                        + finding.kind() + (explained ? " states why" : " states no reason"));
+            }
+        }
+
+        @Override
+        public Status status() {
+            return switch (finding.kind()) {
+                case PASSED -> Status.PASSED;
+                case FAILED -> Status.FAILED;
+                case CANNOT_JUDGE, UNDELIVERED -> Status.UNDECIDED;
+                case SKIPPED -> Status.SKIPPED;
+            };
+        }
+
+        /** The judge's explanation, for a judge's fail; empty otherwise. */
+        @Override
+        public Optional<Failure> failure() {
+            return status() == Status.FAILED ? reason : Optional.empty();
+        }
+
+        @Override
+        public Optional<JudgeFinding> judge() {
+            return Optional.of(finding);
+        }
+    }
+
+    /** A passing result of a required check that is not judged. */
+    static PostconditionResult passed(String description) {
+        return new Checked(description, Outcome.ok(), true);
     }
 
     /** A passing result carrying the check's required/optional standing. */
-    public static PostconditionResult passed(String description, boolean required) {
-        return new PostconditionResult(description, Outcome.ok(), required);
+    static PostconditionResult passed(String description, boolean required) {
+        return new Checked(description, Outcome.ok(), required);
     }
 
     /**
@@ -185,15 +221,15 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * exceptions caught by the framework, or skipped-children entries
      * where the parent derivation failed.
      */
-    public static PostconditionResult failed(String description, String reason) {
+    static PostconditionResult failed(String description, String reason) {
         Objects.requireNonNull(reason, "reason");
-        return new PostconditionResult(description, Outcome.fail(description, reason));
+        return new Checked(description, Outcome.fail(description, reason), true);
     }
 
     /** A failed result carrying the check's required/optional standing. */
-    public static PostconditionResult failed(String description, String reason, boolean required) {
+    static PostconditionResult failed(String description, String reason, boolean required) {
         Objects.requireNonNull(reason, "reason");
-        return new PostconditionResult(description, Outcome.fail(description, reason), required);
+        return new Checked(description, Outcome.fail(description, reason), required);
     }
 
     /**
@@ -202,15 +238,15 @@ public record PostconditionResult(String description, Outcome<?> outcome, boolea
      * survive into {@link #failureName()} and {@link #failureReason()}
      * unchanged.
      */
-    public static PostconditionResult failed(String description, Outcome.Fail<?> failure) {
+    static PostconditionResult failed(String description, Outcome.Fail<?> failure) {
         Objects.requireNonNull(failure, "failure");
-        return new PostconditionResult(description, failure);
+        return new Checked(description, failure, true);
     }
 
     /** A failed result preserving the author's failure and the check's standing. */
-    public static PostconditionResult failed(
+    static PostconditionResult failed(
             String description, Outcome.Fail<?> failure, boolean required) {
         Objects.requireNonNull(failure, "failure");
-        return new PostconditionResult(description, failure, required);
+        return new Checked(description, failure, required);
     }
 }

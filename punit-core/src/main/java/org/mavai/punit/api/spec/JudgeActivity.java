@@ -7,10 +7,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 
-import org.mavai.outcome.Outcome;
+import org.mavai.outcome.Failure;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
@@ -171,6 +172,13 @@ public record JudgeActivity(
         return List.copyOf(activity);
     }
 
+    /** The delivery cause a failed delivery states, where it states one. */
+    private static Optional<DeliveryCause> deliveryCause(Failure failure) {
+        return DeliveryCause.NAMESPACE.equals(failure.id().namespace())
+                ? DeliveryCause.ofToken(failure.id().name())
+                : Optional.empty();
+    }
+
     /** The judges the criterion would ask about the trial's input. */
     static List<Judge> judgesFor(Criterion<?> criterion, Trial<?, ?> trial) {
         if (trial.outcome().contract() == null) {
@@ -198,11 +206,11 @@ public record JudgeActivity(
         if (own == null) {
             return;
         }
-        for (PostconditionResult check : own.postconditionResults()) {
-            if (check.judge().isEmpty()) {
+        for (PostconditionResult result : own.postconditionResults()) {
+            if (!(result instanceof PostconditionResult.Judged check)) {
                 continue;
             }
-            JudgeFinding finding = check.judge().get();
+            JudgeFinding finding = check.finding();
             Tally tally = tallies.get(finding.judge());
             if (tally == null) {
                 continue;
@@ -213,18 +221,16 @@ public record JudgeActivity(
                 case FAILED -> {
                     tally.failed++;
                     tally.failedTrials.add(new FailedTrial(ordinal, trial.inputIndex(),
-                            check.failureReason().orElse("")));
+                            check.failureReason().orElseThrow()));
                 }
                 case CANNOT_JUDGE -> tally.cannotJudge++;
                 case UNDELIVERED -> {
                     tally.undelivered++;
-                    tally.errors.add(new Error(ordinal, check.failureReason().orElse(""),
+                    Failure undelivered = check.reason().orElseThrow();
+                    tally.errors.add(new Error(ordinal, undelivered.message(),
                             finding.httpStatus()));
-                    if (check.outcome() instanceof Outcome.Fail<?> fail
-                            && DeliveryCause.NAMESPACE.equals(fail.failure().id().namespace())) {
-                        DeliveryCause.ofToken(fail.failure().id().name())
-                                .ifPresent(cause -> tally.byCause.merge(cause, 1, Integer::sum));
-                    }
+                    deliveryCause(undelivered)
+                            .ifPresent(cause -> tally.byCause.merge(cause, 1, Integer::sum));
                 }
                 case SKIPPED -> tally.skipped++;
             }
