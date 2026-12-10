@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.mavai.punit.api.criterion.Criterion;
-import org.mavai.punit.api.criterion.CriterionSampleOutcome;
 
 /**
  * What the judges of a run did: each criterion's judges with their
@@ -44,8 +43,7 @@ public final class Judging {
         }
         int undecided = 0;
         for (Trial<?, ?> trial : summary.trials()) {
-            if (trial.outcome().value().isOk() && trial.outcome().criterionSampleResults().stream()
-                    .anyMatch(result -> result.outcome() == CriterionSampleOutcome.UNDECIDED)) {
+            if (trial.outcome().undecided()) {
                 undecided++;
             }
         }

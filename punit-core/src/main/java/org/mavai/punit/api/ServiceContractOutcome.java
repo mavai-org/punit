@@ -104,6 +104,16 @@ public record ServiceContractOutcome<I, O>(
      * <p>This is a derivation, not a stored field — the data lives on
      * {@link #result} and {@link #postconditionResults}.
      */
+    /**
+     * Whether the trial is undecided: it failed no criterion, and a
+     * judge left at least one criterion undecided. Such a trial counts
+     * neither for the service nor against it.
+     */
+    public boolean undecided() {
+        return value().isOk() && criterionSampleResults.stream().anyMatch(
+                c -> c.outcome() == org.mavai.punit.api.criterion.CriterionSampleOutcome.UNDECIDED);
+    }
+
     public Outcome<O> value() {
         if (result instanceof Outcome.Fail<O> f) {
             return f;

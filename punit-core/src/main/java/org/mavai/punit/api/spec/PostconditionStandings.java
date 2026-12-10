@@ -126,18 +126,17 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                     MutableTally tally = rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required()));
-                    JudgeFinding.Kind judged =
-                            check.judge().map(JudgeFinding::kind).orElse(null);
-                    if (judged == JudgeFinding.Kind.SKIPPED) {
-                        tally.skipped++;
-                    } else if (judged == JudgeFinding.Kind.CANNOT_JUDGE) {
-                        tally.cannotJudge++;
-                    } else if (judged == JudgeFinding.Kind.UNDELIVERED) {
-                        tally.undelivered++;
-                    } else if (check.passed()) {
-                        tally.passed++;
-                    } else {
-                        tally.failed++;
+                    switch (check.status()) {
+                        case PASSED -> tally.passed++;
+                        case FAILED -> tally.failed++;
+                        case SKIPPED -> tally.skipped++;
+                        case UNDECIDED -> {
+                            if (check.finding().kind() == JudgeFinding.Kind.CANNOT_JUDGE) {
+                                tally.cannotJudge++;
+                            } else {
+                                tally.undelivered++;
+                            }
+                        }
                     }
                 }
             }

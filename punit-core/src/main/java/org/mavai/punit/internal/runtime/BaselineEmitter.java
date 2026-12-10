@@ -18,10 +18,8 @@ import java.util.function.BiConsumer;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.InputSupplier;
 import org.mavai.punit.api.LatencyResult;
-import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.covariate.Covariate;
-import org.mavai.punit.api.criterion.CriterionSampleOutcome;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.api.spec.BaselineStatistics;
@@ -345,14 +343,10 @@ public final class BaselineEmitter {
         int count = 0;
         for (var trial : summary.trials()) {
             for (var result : trial.outcome().criterionSampleResults()) {
-                if (!result.criterionId().equals(criterionId)
-                        || result.outcome() != CriterionSampleOutcome.UNDECIDED) {
+                if (!result.criterionId().equals(criterionId)) {
                     continue;
                 }
-                boolean cannotJudge = result.postconditionResults().stream()
-                        .filter(PostconditionResult::undecided)
-                        .findFirst()
-                        .flatMap(PostconditionResult::judge)
+                boolean cannotJudge = result.undecidedBy()
                         .filter(finding -> finding.kind() == JudgeFinding.Kind.CANNOT_JUDGE)
                         .isPresent();
                 if (cannotJudge) {

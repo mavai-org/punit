@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.PostconditionResult;
+import org.mavai.punit.api.judge.JudgeFinding;
 
 /**
  * The full per-sample evaluation record for one criterion: the
@@ -73,6 +74,20 @@ public record CriterionSampleResult(
                                 + "postcondition results");
             }
         }
+    }
+
+    /**
+     * The finding of the judge that left this result undecided: that of
+     * the first check that did. Empty for a result that is not undecided.
+     */
+    public Optional<JudgeFinding> undecidedBy() {
+        if (outcome != CriterionSampleOutcome.UNDECIDED) {
+            return Optional.empty();
+        }
+        return postconditionResults.stream()
+                .filter(PostconditionResult::undecided)
+                .findFirst()
+                .flatMap(PostconditionResult::judge);
     }
 
     public static CriterionSampleResult pass(

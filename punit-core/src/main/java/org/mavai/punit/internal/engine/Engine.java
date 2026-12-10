@@ -348,7 +348,7 @@ public final class Engine {
             boolean ok = stamped.value().isOk();
             if (ok) {
                 successes++;
-                if (isUndecided(stamped)) {
+                if (stamped.undecided()) {
                     undecided++;
                 }
                 retained.add(stamped);
@@ -422,17 +422,6 @@ public final class Engine {
                     bucket.exemplars.add(new FailureExemplar(inputStr, reason));
                 }
             }
-        }
-
-        /** A trial that failed no criterion and that a judge left undecided. */
-        private static boolean isUndecided(ServiceContractOutcome<?, ?> stamped) {
-            for (var entry : stamped.criterionSampleResults()) {
-                if (entry.outcome()
-                        == org.mavai.punit.api.criterion.CriterionSampleOutcome.UNDECIDED) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private static final class MutableFailureBucket {
