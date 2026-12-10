@@ -55,7 +55,7 @@ public record JudgeActivity(
         int cannotJudge,
         int undelivered,
         int skipped,
-        Map<String, Integer> undeliveredByCause,
+        Map<DeliveryCause, Integer> undeliveredByCause,
         List<Error> errors,
         int errorsElided,
         List<FailedTrial> failedTrials,
@@ -111,10 +111,17 @@ public record JudgeActivity(
     public JudgeActivity {
         Objects.requireNonNull(judge, "judge");
         Objects.requireNonNull(fingerprint, "fingerprint");
-        undeliveredByCause = java.util.Collections.unmodifiableMap(
-                new TreeMap<>(Objects.requireNonNull(undeliveredByCause, "undeliveredByCause")));
+        Objects.requireNonNull(undeliveredByCause, "undeliveredByCause");
+        Map<DeliveryCause, Integer> byToken = byToken();
+        byToken.putAll(undeliveredByCause);
+        undeliveredByCause = java.util.Collections.unmodifiableMap(byToken);
         errors = List.copyOf(Objects.requireNonNull(errors, "errors"));
         failedTrials = List.copyOf(Objects.requireNonNull(failedTrials, "failedTrials"));
+    }
+
+    /** An empty map of causes, in the order of their tokens. */
+    private static Map<DeliveryCause, Integer> byToken() {
+        return new TreeMap<>(java.util.Comparator.comparing(DeliveryCause::token));
     }
 
     /** Trials on which the judge was asked and reached no decision. */
@@ -201,7 +208,8 @@ public record JudgeActivity(
                             finding.httpStatus()));
                     if (check.outcome() instanceof Outcome.Fail<?> fail
                             && DeliveryCause.NAMESPACE.equals(fail.failure().id().namespace())) {
-                        tally.byCause.merge(fail.failure().id().name(), 1, Integer::sum);
+                        DeliveryCause.ofToken(fail.failure().id().name())
+                                .ifPresent(cause -> tally.byCause.merge(cause, 1, Integer::sum));
                     }
                 }
                 case SKIPPED -> tally.skipped++;
@@ -218,7 +226,7 @@ public record JudgeActivity(
         int cannotJudge;
         int undelivered;
         int skipped;
-        final Map<String, Integer> byCause = new TreeMap<>();
+        final Map<DeliveryCause, Integer> byCause = byToken();
         final List<Error> errors = new ArrayList<>();
         final List<FailedTrial> failedTrials = new ArrayList<>();
 

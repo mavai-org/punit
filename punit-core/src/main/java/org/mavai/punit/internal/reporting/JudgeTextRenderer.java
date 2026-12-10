@@ -29,7 +29,7 @@ public final class JudgeTextRenderer {
                     judge.failed(), judge.cannotJudge(), judge.undelivered(), judge.skipped()));
             if (!judge.undeliveredByCause().isEmpty()) {
                 lines.add("  undelivered by cause: " + judge.undeliveredByCause().entrySet().stream()
-                        .map(cause -> cause.getKey() + " " + cause.getValue())
+                        .map(cause -> cause.getKey().token() + " " + cause.getValue())
                         .collect(Collectors.joining(", ")));
             }
             for (JudgeActivity.Error error : judge.errors()) {

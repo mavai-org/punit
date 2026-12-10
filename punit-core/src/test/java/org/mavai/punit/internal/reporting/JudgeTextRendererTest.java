@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.JudgeActivity;
 
 @DisplayName("Judge activity text renderer")
@@ -28,7 +29,7 @@ class JudgeTextRendererTest {
     void whatCallsForInvestigation() {
         JudgeActivity judge = new JudgeActivity("safe-advice", "9c1e4a70b2d5",
                 190, 4, 1, 5, 0,
-                Map.of("unusable-response", 1, "server-error", 4),
+                Map.of(DeliveryCause.UNUSABLE_RESPONSE, 1, DeliveryCause.SERVER_ERROR, 4),
                 List.of(new JudgeActivity.Error(88, "HTTP 503")), 4,
                 List.of(new JudgeActivity.FailedTrial(41, 0, "No warning is given.")), 3, false, 0);
 

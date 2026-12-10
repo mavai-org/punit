@@ -14,6 +14,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.judge.JudgeFinding;
+import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.TerminationReason;
@@ -259,7 +260,7 @@ public final class VerdictXmlReader {
         NodeList judgeNodes = criterionEl.getElementsByTagNameNS(VerdictXmlWriter.NAMESPACE, "judge");
         for (int i = 0; i < judgeNodes.getLength(); i++) {
             Element j = (Element) judgeNodes.item(i);
-            Map<String, Integer> byCause = new java.util.TreeMap<>();
+            Map<DeliveryCause, Integer> byCause = new java.util.HashMap<>();
             List<JudgeActivity.Error> errors = new java.util.ArrayList<>();
             List<JudgeActivity.FailedTrial> failedTrials = new java.util.ArrayList<>();
             NodeList children = j.getChildNodes();
@@ -268,7 +269,7 @@ public final class VerdictXmlReader {
                     continue;
                 }
                 switch (child.getLocalName()) {
-                    case "undelivered" -> byCause.put(child.getAttribute("cause"),
+                    case "undelivered" -> byCause.put(deliveryCause(child.getAttribute("cause")),
                             Integer.parseInt(child.getAttribute("count")));
                     case "error" -> errors.add(new JudgeActivity.Error(
                             Integer.parseInt(child.getAttribute("trial")),
@@ -298,6 +299,11 @@ public final class VerdictXmlReader {
                     optionalInt(j, "retries").orElse(0)));
         }
         return judges;
+    }
+
+    private static DeliveryCause deliveryCause(String token) {
+        return DeliveryCause.ofToken(token).orElseThrow(() ->
+                new XmlReadException("Unknown delivery cause: " + token, null));
     }
 
     private static org.mavai.punit.api.spec.EnforcementMode enforcementMode(String label) {

@@ -34,6 +34,16 @@ public record LanguageModelParameters(
      */
     public record Retry(int attempts, int delayMs) {
 
+        public Retry {
+            if (attempts < 1) {
+                throw new IllegalArgumentException(
+                        "retry attempts count the first request, so at least 1: " + attempts);
+            }
+            if (delayMs < 0) {
+                throw new IllegalArgumentException("retry delay must not be negative: " + delayMs);
+            }
+        }
+
         /** The policy on one line, as provenance records it. */
         public String spelled() {
             return "attempts=" + attempts + ";delay-ms=" + delayMs;

@@ -111,7 +111,7 @@ class JudgeActivityEngineIntegrationTest {
         assertThat(activity.undelivered()).isEqualTo(4);
         assertThat(activity.skipped()).isEqualTo(10);
         assertThat(activity.undeliveredByCause()).containsExactly(
-                Map.entry("server-error", 2), Map.entry("unusable-response", 1));
+                Map.entry(DeliveryCause.SERVER_ERROR, 2), Map.entry(DeliveryCause.UNUSABLE_RESPONSE, 1));
     }
 
     @Test

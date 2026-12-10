@@ -7,6 +7,7 @@ import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.FailureExemplar;
 import org.mavai.punit.api.spec.JudgeActivity;
@@ -309,9 +310,9 @@ public final class VerdictXmlWriter {
         if (judge.failedElided() > 0) {
             w.writeAttribute("failed-elided", Integer.toString(judge.failedElided()));
         }
-        for (Map.Entry<String, Integer> cause : judge.undeliveredByCause().entrySet()) {
+        for (Map.Entry<DeliveryCause, Integer> cause : judge.undeliveredByCause().entrySet()) {
             w.writeStartElement("undelivered");
-            w.writeAttribute("cause", cause.getKey());
+            w.writeAttribute("cause", cause.getKey().token());
             w.writeAttribute("count", Integer.toString(cause.getValue()));
             w.writeEndElement();
         }
