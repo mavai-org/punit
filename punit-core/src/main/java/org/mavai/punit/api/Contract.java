@@ -281,8 +281,7 @@ public interface Contract<I, O> {
      *     input has none
      */
     default RubricSource rubric(Function<I, String> source) {
-        Objects.requireNonNull(source, "source");
-        return RubricSource.forInputs(input -> source.apply(typedInput(input)));
+        return RubricSource.of(this, source);
     }
 
     /**
@@ -292,13 +291,7 @@ public interface Contract<I, O> {
      * @param <T> the type of the value under check
      */
     default <T> InputCheck<T> perInput(BiPredicate<I, T> check) {
-        Objects.requireNonNull(check, "check");
-        return InputCheck.forInputs((input, value) -> check.test(typedInput(input), value));
-    }
-
-    @SuppressWarnings("unchecked")
-    private I typedInput(Object input) {
-        return (I) input;
+        return InputCheck.of(this, check);
     }
 
     /**
@@ -370,7 +363,7 @@ public interface Contract<I, O> {
     }
 
     private TrialContext trialContext(I input) {
-        return TrialContext.of(input, () -> judgedInput(input));
+        return TrialContext.of(this, input, () -> judgedInput(input));
     }
 
     private ClauseEvaluation evaluateClauses(O value, Optional<O> expected, TrialContext trial) {

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Contract;
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContract;
@@ -73,8 +74,11 @@ class JudgedCriterionTest {
         }
     }
 
+    private static final Contract<Object, String> CONTRACT =
+            (input, tracker) -> Outcome.ok(String.valueOf(input));
+
     private static TrialContext trial(Object input) {
-        return TrialContext.of(input, () -> String.valueOf(input));
+        return TrialContext.of(CONTRACT, input, () -> String.valueOf(input));
     }
 
     private static CriterionSampleResult evaluate(Decl<String> decl, String response) {

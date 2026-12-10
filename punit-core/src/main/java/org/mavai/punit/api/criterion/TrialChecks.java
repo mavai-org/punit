@@ -31,9 +31,12 @@ final class TrialChecks {
         String description = aware.description();
         boolean required = aware.required();
         InputCheck<T> check = aware.check();
+        // Outside the try: a check refused for this trial is a defect of
+        // the criteria, not a failed sample.
+        Object input = trial.input(description, check.contract());
         Outcome<?> outcome;
         try {
-            outcome = check.check(trial.input(description), value);
+            outcome = check.check(input, value);
         } catch (RuntimeException e) {
             String reason = e.getMessage() != null
                     ? e.getMessage()
@@ -57,7 +60,8 @@ final class TrialChecks {
      */
     static boolean appliesTo(Postcondition.Judged<?> judged, TrialContext trial) {
         return judged.rubric()
-                .map(source -> source.appliesTo(trial.input(judged.description())))
+                .map(source -> source.appliesTo(
+                        trial.input(judged.description(), source.contract())))
                 .orElse(true);
     }
 
@@ -81,7 +85,8 @@ final class TrialChecks {
         JudgeRequest request = JudgeRequest.of(trial.judgedInput(description), judgedText);
         Optional<RubricSource> rubric = judged.rubric();
         if (rubric.isPresent()) {
-            Optional<String> text = rubric.get().rubricFor(trial.input(description));
+            Optional<String> text = rubric.get().rubricFor(
+                    trial.input(description, rubric.get().contract()));
             if (text.isPresent()) {
                 request = request.withRubric(text.get());
             }

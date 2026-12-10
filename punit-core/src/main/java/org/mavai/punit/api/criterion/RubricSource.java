@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import org.mavai.punit.api.Contract;
+
 /**
  * Where a judge's rubric comes from: a function of the input. A rubric
  * is guidance that belongs to one input, such as a reference answer. A
@@ -12,18 +14,48 @@ import java.util.function.Predicate;
  * rubric for.
  *
  * <p>A contract makes one with its {@code rubric} method, which the
- * compiler checks against the contract's input type. A source forgets
- * that type once made, so it serves only the criteria of the contract
- * that made it.
+ * compiler checks against the contract's input type. The source
+ * remembers the contract that made it, and a trial run under any other
+ * contract refuses it rather than hand it an input of the wrong type.
  */
 public final class RubricSource {
 
+    private final Class<?> contract;           // null: made over untyped inputs
     private final Function<Object, String> source;
     private final Predicate<Object> applies;   // null: the inputs that have a rubric
 
-    private RubricSource(Function<Object, String> source, Predicate<Object> applies) {
+    private RubricSource(Class<?> contract, Function<Object, String> source,
+            Predicate<Object> applies) {
+        this.contract = contract;
         this.source = source;
         this.applies = applies;
+    }
+
+    /**
+     * A source over the given contract's inputs, as the contract's
+     * {@code rubric} method makes it. Only trials run under that
+     * contract use it.
+     *
+     * @param <I> the contract's input type
+     * @param source gives an input's rubric, or {@code null} when the
+     *     input has none
+     */
+    public static <I> RubricSource of(Contract<I, ?> contract, Function<I, String> source) {
+        Objects.requireNonNull(contract, "contract");
+        Objects.requireNonNull(source, "source");
+        return new RubricSource(contract.getClass(), input -> source.apply(typed(input)), null);
+    }
+
+    // Safe: a trial hands this source an input only when it runs under
+    // the contract that made it (TrialContext.input(check, madeBy)).
+    @SuppressWarnings("unchecked")
+    private static <I> I typed(Object input) {
+        return (I) input;
+    }
+
+    /** The contract that made the source; {@code null} for untyped inputs. */
+    Class<?> contract() {
+        return contract;
     }
 
     /**
@@ -36,7 +68,7 @@ public final class RubricSource {
      */
     public static RubricSource forInputs(Function<Object, String> source) {
         Objects.requireNonNull(source, "source");
-        return new RubricSource(source, null);
+        return new RubricSource(null, source, null);
     }
 
     /**
@@ -48,7 +80,7 @@ public final class RubricSource {
      */
     public static RubricSource noRubricFor(Predicate<Object> inputs) {
         Objects.requireNonNull(inputs, "inputs");
-        return new RubricSource(input -> null, inputs);
+        return new RubricSource(null, input -> null, inputs);
     }
 
     /** Whether this source gives rubrics at all. */

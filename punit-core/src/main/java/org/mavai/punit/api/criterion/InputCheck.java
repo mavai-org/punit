@@ -5,6 +5,7 @@ import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Contract;
 
 /**
  * A deterministic check that sees the trial's input as well as the
@@ -12,20 +13,52 @@ import org.mavai.outcome.Outcome;
  * about".
  *
  * <p>A contract makes one with its {@code perInput} method, which the
- * compiler checks against the contract's input type. A check forgets
- * that type once made, so it serves only the criteria of the contract
- * that made it.
+ * compiler checks against the contract's input type. The check
+ * remembers the contract that made it, and a trial run under any other
+ * contract refuses it rather than hand it an input of the wrong type.
  *
  * @param <T> the type of the value under check
  */
 public final class InputCheck<T> {
 
+    private final Class<?> contract;   // null: made over untyped inputs
     private final BiFunction<Object, T, Outcome<?>> check;
     private final boolean statesReason;
 
-    private InputCheck(BiFunction<Object, T, Outcome<?>> check, boolean statesReason) {
+    private InputCheck(Class<?> contract, BiFunction<Object, T, Outcome<?>> check,
+            boolean statesReason) {
+        this.contract = contract;
         this.check = check;
         this.statesReason = statesReason;
+    }
+
+    /**
+     * A check over the given contract's inputs, as the contract's
+     * {@code perInput} method makes it. Only trials run under that
+     * contract use it.
+     *
+     * @param <I> the contract's input type
+     */
+    public static <I, T> InputCheck<T> of(Contract<I, ?> contract, BiPredicate<I, T> check) {
+        Objects.requireNonNull(contract, "contract");
+        Objects.requireNonNull(check, "check");
+        return new InputCheck<>(contract.getClass(),
+                (input, value) -> check.test(typed(input), value)
+                        ? Outcome.ok()
+                        : Outcome.fail("input-check", "returned false"),
+                false);
+    }
+
+    // Safe: a trial hands this check an input only when it runs under
+    // the contract that made it (TrialContext.input(check, madeBy)).
+    @SuppressWarnings("unchecked")
+    private static <I> I typed(Object input) {
+        return (I) input;
+    }
+
+    /** The contract that made the check; {@code null} for untyped inputs. */
+    Class<?> contract() {
+        return contract;
     }
 
     /**
@@ -35,7 +68,7 @@ public final class InputCheck<T> {
      */
     public static <T> InputCheck<T> forInputs(BiPredicate<Object, T> check) {
         Objects.requireNonNull(check, "check");
-        return new InputCheck<>(
+        return new InputCheck<>(null,
                 (input, value) -> check.test(input, value)
                         ? Outcome.ok()
                         : Outcome.fail("input-check", "returned false"),
@@ -51,7 +84,7 @@ public final class InputCheck<T> {
      */
     public static <T> InputCheck<T> satisfying(BiFunction<Object, T, Outcome<?>> check) {
         Objects.requireNonNull(check, "check");
-        return new InputCheck<>(check, true);
+        return new InputCheck<>(null, check, true);
     }
 
     /** Whether the value holds for the given input. */
