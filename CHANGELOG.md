@@ -119,6 +119,13 @@ carry them.
   the refusal stops the run rather than failing the sample. Sources and
   checks made over untyped inputs (`forInputs`, `satisfying`,
   `noRubricFor`) serve any contract.
+- **`punitVerify` fails the build on a run a broken judge stopped**, as it
+  does on a refused configuration: such a run measured nothing, and its
+  record, which has no verdict, must not pass unnoticed. The failure
+  message states the record's reason (`stopped on a judge defect: <judge>`).
+  `VerdictVerifier.FailedVerdict` carries the verdict as an
+  `Optional<PUnitVerdict>`, empty for such a run, and the record's
+  `reason`.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

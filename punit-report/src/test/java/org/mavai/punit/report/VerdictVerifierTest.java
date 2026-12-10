@@ -97,6 +97,38 @@ class VerdictVerifierTest {
         }
     }
 
+    @Nested
+    @DisplayName("a run a broken judge stopped")
+    class StoppedByAJudge {
+
+        @Test
+        @DisplayName("fails verification, naming the judge")
+        void failsVerification(@TempDir Path dir) throws Exception {
+            writeVerdict(dir, "test1.xml", createVerdict("Test1", "method1", true, PUnitVerdict.PASS, 0.95, 0.90));
+            copyExample(dir, "judge-defect");
+
+            VerdictVerifier.VerificationResult result = verifier.verify(dir);
+
+            assertThat(result.passed()).isFalse();
+            assertThat(result.total()).isEqualTo(2);
+            assertThat(result.failures()).singleElement().satisfies(failure -> {
+                assertThat(failure.verdict()).isEmpty();
+                assertThat(failure.reason()).isEqualTo("stopped on a judge defect: safe-advice");
+            });
+            assertThat(verifier.formatFailureMessage(result))
+                    .contains("stopped on a judge defect: safe-advice")
+                    .doesNotContain("observed:");
+        }
+    }
+
+    private void copyExample(Path dir, String name) throws Exception {
+        try (var in = getClass().getResourceAsStream(
+                "/verdict-1.12-examples/verdict-1.12-" + name + ".xml")) {
+            assertThat(in).as("worked example " + name).isNotNull();
+            Files.write(dir.resolve(name + ".xml"), in.readAllBytes());
+        }
+    }
+
     private void writeVerdict(Path dir, String filename, ProbabilisticTestVerdict verdict) throws Exception {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         writer.write(verdict, baos);
