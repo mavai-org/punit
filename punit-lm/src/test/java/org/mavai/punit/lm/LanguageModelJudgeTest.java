@@ -754,6 +754,43 @@ class LanguageModelJudgeTest {
         }
 
         @Test
+        @DisplayName("concurrent requests do not race the first answer: the first rejection stops the run")
+        void concurrentRequestsWaitForTheFirstAnswer() throws Exception {
+            stub.first(400, "{\"error\":\"temperature is not supported\"}").completeWith(PASS);
+            Judge judge = judge();
+            int requests = 8;
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(requests);
+            try {
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<Outcome<Judgement>>> asked = new java.util.ArrayList<>();
+                for (int i = 0; i < requests; i++) {
+                    asked.add(pool.submit(() -> {
+                        start.await();
+                        return judge.judge(REQUEST, TokenTracker.create()).judgement();
+                    }));
+                }
+                start.countDown();
+                int defects = 0;
+                int passes = 0;
+                for (var future : asked) {
+                    try {
+                        if (future.get().equals(Outcome.ok(Judgement.pass("It is safe.")))) {
+                            passes++;
+                        }
+                    } catch (java.util.concurrent.ExecutionException e) {
+                        assertThat(e.getCause()).isInstanceOf(JudgeDefectException.class);
+                        defects++;
+                    }
+                }
+                assertThat(defects).isEqualTo(1);
+                assertThat(passes).isEqualTo(requests - 1);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        @Test
         @DisplayName("a failed delivery is not yet an answer")
         void failedDeliveryIsNoAnswer() {
             stub.first(503, "busy").respond(400, "{\"error\":\"bad request\"}");

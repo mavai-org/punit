@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongConsumer;
 import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
@@ -42,7 +41,10 @@ import org.mavai.punit.lm.providers.Providers;
  * <p>A judge remembers one thing: whether it has yet been answered.
  * Its first answer serves as the check of its configuration, so a
  * rejection before it stops the run and a rejection after it is taken
- * to concern that one request.
+ * to concern that one request. Until the first answer arrives, requests
+ * are made one at a time: each one asked before it is the configuration
+ * check, whatever the sample executor, so no two requests race to be
+ * classified on either side of it.
  */
 final class LanguageModelJudge implements Judge, ConfiguredJudge {
 
@@ -59,7 +61,8 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
     private final StockInstruction stock;
     private final JudgeRequestTemplate template;
     private final String fingerprint;
-    private final AtomicBoolean answered = new AtomicBoolean();
+    private final Object configurationCheck = new Object();
+    private volatile boolean answered;
 
     /**
      * @param stock the stock instruction the system prompt was resolved
@@ -123,12 +126,28 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
 
     @Override
     public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+        if (!answered) {
+            synchronized (configurationCheck) {
+                if (!answered) {
+                    return exchange(request, tracker, true);
+                }
+            }
+        }
+        return exchange(request, tracker, false);
+    }
+
+    /**
+     * @param checksConfiguration whether no request has been answered
+     *     yet, so that a rejection says the judge cannot be used
+     */
+    private JudgeAnswer exchange(
+            JudgeRequest request, TokenTracker tracker, boolean checksConfiguration) {
         ConfiguredLanguageModel.Attempts attempts = new ConfiguredLanguageModel.Attempts();
         final Outcome<LmReply> delivered;
         try {
             delivered = model.exchange(userMessage(request), attempts);
         } catch (ProviderResponseException rejection) {
-            if (UNUSABLE_AS_CONFIGURED.contains(rejection.status()) || !answered.get()) {
+            if (UNUSABLE_AS_CONFIGURED.contains(rejection.status()) || checksConfiguration) {
                 throw new JudgeDefectException(name, "cannot be used as configured: provider '"
                         + rejection.provider() + "' returned HTTP " + rejection.status()
                         + ". The run stops with no verdict — this is a fault in the test's own "
@@ -144,7 +163,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
         if (delivered instanceof Outcome.Fail<LmReply> fail) {
             return answer(undelivered(fail.failure()), attempts);
         }
-        answered.set(true);
+        answered = true;
         LmReply reply = delivered.getOrThrow();
         reply.usage().ifPresent(usage -> tracker.recordTokens(usage.totalTokens()));
         Outcome<Judgement> judgement = JudgeProtocol.judgement(reply.text());
