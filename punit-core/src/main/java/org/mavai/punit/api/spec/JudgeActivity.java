@@ -14,6 +14,7 @@ import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
+import org.mavai.punit.api.criterion.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeFinding;
 
@@ -170,6 +171,15 @@ public record JudgeActivity(
         return List.copyOf(activity);
     }
 
+    /** The judges the criterion would ask about the trial's input. */
+    static List<Judge> judgesFor(Criterion<?> criterion, Trial<?, ?> trial) {
+        if (trial.outcome().contract() == null) {
+            return criterion.judges();
+        }
+        return criterion.judgesFor(
+                TrialContext.of(trial.outcome().contract(), trial.input(), () -> ""));
+    }
+
     private static void record(
             Criterion<?> criterion, Trial<?, ?> trial, int ordinal, Map<String, Tally> tallies) {
         List<CriterionSampleResult> results = trial.outcome().criterionSampleResults();
@@ -178,8 +188,9 @@ public record JudgeActivity(
                 .findFirst().orElse(null);
         if (results.isEmpty() || (own != null && own.reason().isPresent())) {
             // The criterion's checks never ran: the service delivered
-            // nothing, or the value to check could not be derived.
-            for (Judge judge : criterion.judges()) {
+            // nothing, or the value to check could not be derived. Only
+            // the judges whose checks apply to the input were not asked.
+            for (Judge judge : judgesFor(criterion, trial)) {
                 tallies.get(judge.name()).skipped++;
             }
             return;

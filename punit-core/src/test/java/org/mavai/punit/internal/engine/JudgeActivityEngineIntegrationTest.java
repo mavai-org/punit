@@ -88,6 +88,55 @@ class JudgeActivityEngineIntegrationTest {
         return (ProbabilisticTestResult) new Engine().run(spec(judge, samples, inputs));
     }
 
+    /**
+     * A judge with a rubric for the input "a" only; the first two
+     * deliveries fail, so one trial of each input never reaches a check.
+     */
+    private static final class RubricForA implements ServiceContract<Factors, String, String> {
+        private final Judge judge;
+        private int calls;
+
+        RubricForA(Judge judge) {
+            this.judge = judge;
+        }
+
+        @Override public Criteria<String> criteria() {
+            return meeting().<String>zeroFailures().name("safe")
+                    .judgedBy(judge, rubric(input -> "a".equals(input) ? "Not under 16." : null));
+        }
+
+        @Override public Outcome<String> invoke(String input, TokenTracker tracker) {
+            return ++calls <= 2
+                    ? DeliveryCause.SERVER_ERROR.fail("HTTP 503 from the service")
+                    : Outcome.ok("Not under 16.");
+        }
+    }
+
+    @Test
+    @DisplayName("a judge is counted not asked only on trials whose input its check applies to")
+    void skippedOnlyWhereTheCheckApplies() {
+        Judge judge = scripted(n -> Outcome.ok(Judgement.pass()));
+        RubricForA contract = new RubricForA(judge);
+        Sampling<Factors, String, String> sampling = Sampling.<Factors, String, String>builder()
+                .serviceContractFactory(f -> contract)
+                .inputs("a", "b")
+                .samples(10)
+                .build();
+
+        ProbabilisticTestResult result = (ProbabilisticTestResult)
+                new Engine().run(ProbabilisticTest.testing(sampling, new Factors()).build());
+
+        JudgeActivity activity = result.judging().judges("safe").get(0);
+        assertThat(activity.passed()).isEqualTo(4);
+        assertThat(activity.skipped()).isEqualTo(1);
+        assertThat(result.postconditionStandings().orElseThrow().criteria().get(0).rows())
+                .allSatisfy(row -> assertThat(row.inputIndex()).isZero())
+                .singleElement().satisfies(row -> {
+                    assertThat(row.passed()).isEqualTo(4);
+                    assertThat(row.skipped()).isEqualTo(1);
+                });
+    }
+
     @Test
     @DisplayName("each judge's counts, its fingerprint and its undelivered judgements by cause")
     void countsAndCauses() {

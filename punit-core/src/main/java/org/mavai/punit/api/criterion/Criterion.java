@@ -132,6 +132,16 @@ public interface Criterion<O> {
     }
 
     /**
+     * The judges this criterion would ask about the trial's input, in
+     * the order declared: those of {@link #judges()} whose checks apply
+     * to the input. A judged check with a rubric source applies only to
+     * the inputs the source yields a rubric for.
+     */
+    default List<Judge> judgesFor(TrialContext trial) {
+        return judges();
+    }
+
+    /**
      * Whether this criterion needs the sample's known-expected value
      * to evaluate. Returns {@code true} when the criterion carries at
      * least one {@link org.mavai.punit.api.Postcondition.Matching}

@@ -87,6 +87,21 @@ final class DirectCriterion<O> implements Criterion<O> {
         return judgesOf(postconditions);
     }
 
+    @Override
+    public List<Judge> judgesFor(TrialContext trial) {
+        return judgesOf(postconditions, trial);
+    }
+
+    static <T> List<Judge> judgesOf(List<Postcondition<T>> chain, TrialContext trial) {
+        List<Judge> judges = new ArrayList<>();
+        for (Postcondition<T> p : chain) {
+            if (p instanceof Postcondition.Judged<T> judged && TrialChecks.appliesTo(judged, trial)) {
+                judges.add(judged.judge());
+            }
+        }
+        return List.copyOf(judges);
+    }
+
     static <T> List<Judge> judgesOf(List<Postcondition<T>> chain) {
         List<Judge> judges = new ArrayList<>();
         for (Postcondition<T> p : chain) {

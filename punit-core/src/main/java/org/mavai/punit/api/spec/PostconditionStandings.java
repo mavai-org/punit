@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
+import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContractOutcome;
@@ -123,7 +125,8 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                 }
                 for (PostconditionResult check : result.postconditionResults()) {
                     knownChecks.get(result.criterionId())
-                            .add(new CheckIdentity(check.description(), check.required()));
+                            .add(new CheckIdentity(check.description(), check.required(),
+                                    check.judge().map(JudgeFinding::judge).orElse(null)));
                     MutableTally tally = rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required()));
@@ -144,12 +147,23 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
         }
         // Second pass: skipped trials — the chain never ran (transform
         // failure, or an apply-level failure that skipped every
-        // criterion), so every known check of the criterion was
-        // applicable but unjudged.
+        // criterion), so every known check of the criterion that applies
+        // to the trial's input was applicable but unjudged. A judged
+        // check whose rubric source excludes the input never applied.
+        Map<String, Criterion<?>> byId = new LinkedHashMap<>();
+        for (Criterion<?> criterion : criteria) {
+            byId.put(criterion.id(), criterion);
+        }
         for (Trial<?, ?> trial : summary.trials()) {
             skippedCriterionIds(trial.outcome(), tallies.keySet()).forEach(criterionId -> {
                 Map<RowKey, MutableTally> rows = tallies.get(criterionId);
+                Set<String> asked = JudgeActivity.judgesFor(byId.get(criterionId), trial).stream()
+                        .map(Judge::name)
+                        .collect(Collectors.toSet());
                 for (CheckIdentity check : knownChecks.get(criterionId)) {
+                    if (check.judge() != null && !asked.contains(check.judge())) {
+                        continue;
+                    }
                     rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required())).skipped++;
@@ -193,7 +207,8 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
 
     private record RowKey(int inputIndex, String check) {}
 
-    private record CheckIdentity(String description, boolean required) {}
+    /** A check of a criterion; {@code judge} names its judge, null for a check that is not judged. */
+    private record CheckIdentity(String description, boolean required, String judge) {}
 
     private static final class MutableTally {
         final boolean optional;
