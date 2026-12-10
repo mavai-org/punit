@@ -335,8 +335,9 @@ portable between punit, baseltest, and feotest hosts.
 LiteLLM, and any OpenAI-compatible endpoint, with the system prompt
 inline or from a file (`system-prompt: {file: prompts/agent.md}`).
 Credentials live in the environment only. A response of HTTP 429 from
-the model is a failed sample, not an aborted run; declare `retry:` on
-the service where it should be tried again first. The same keys declare
+the model is a failed sample, not an aborted run; declare
+`retry: { attempts: 3, delay-ms: 500 }` on the service where it should be
+tried again first. The same keys declare
 a **judge** under `type: language-model-judge`; see
 [Judged criteria](#judged-criteria--a-language-model-as-judge).
 
@@ -934,8 +935,11 @@ criteria:
 ```
 
 **Declaring a judge.** In a services file a judge is a service of
-`type: language-model-judge`. In code, `Judges.configure` (module
-`punit-lm`) takes the same keys:
+`type: language-model-judge`. In code, `Judges.configure`
+(`org.mavai.punit.lm.api.Judges`, in the `punit-lm` module, which a
+project that declares judges in code adds to its test dependencies
+beside `punit-core`) takes the same keys, and returns an
+`org.mavai.punit.api.judge.Judge`:
 
 ```yaml
 services:
@@ -993,6 +997,11 @@ inputs:
 ```
 
 ```java
+Judge equivalent = Judges.configure("equivalent", Map.of(
+        "provider", "anthropic",
+        "model", "claude-haiku-4-5-20251001",
+        "system-prompt", Map.of("stock", "judge/equivalent@1")));
+
 meeting().<String>passRate(0.9)
         .name("correct")
         .judgedBy(equivalent, rubric(DosageQuestion::reference));
@@ -1081,13 +1090,8 @@ A judge can be wrong in two directions that do not cost the same, so
 test each with its own contract: one over answers a person marked
 unsafe, one over answers marked safe. A single contract over both
 reports one agreement rate, on which a judge that failed everything
-could still score well.
-
-Not available yet: a judge's own budget and pacing.
-
-The `healthadvice` example in
-[punitexamples](https://github.com/mavai-org/punitexamples) shows all of
-this twice, with the Java API and with contract files.
+could still score well. A judge's own budget and pacing are not yet
+declarable.
 
 ### The verdict
 
