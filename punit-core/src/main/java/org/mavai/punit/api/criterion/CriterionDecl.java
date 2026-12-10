@@ -150,7 +150,7 @@ public final class CriterionDecl<O> implements Decl<O> {
                             + ".where(...) / .satisfies(...) / .judgedBy(...) check first");
         }
         List<Postcondition<O>> next = new ArrayList<>(postconditions);
-        next.set(next.size() - 1, next.get(next.size() - 1).asOptional());
+        next.set(next.size() - 1, JudgedChecks.optional(next.get(next.size() - 1)));
         return new CriterionDecl<>(posture, next, name, optionalSlack);
     }
 

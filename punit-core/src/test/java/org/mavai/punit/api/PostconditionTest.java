@@ -20,7 +20,7 @@ class PostconditionTest {
         @Test
         @DisplayName("Outcome.ok → passed; description carried through")
         void passes() {
-            Postcondition<String> p = ensure("non-empty",
+            Postcondition.Leaf<String> p = ensure("non-empty",
                     s -> s.isEmpty()
                             ? Outcome.fail("empty", "string was empty")
                             : Outcome.ok());
@@ -34,7 +34,7 @@ class PostconditionTest {
         @Test
         @DisplayName("Outcome.fail's reason is preserved")
         void preservesFailureReason() {
-            Postcondition<Integer> p = ensure("positive",
+            Postcondition.Leaf<Integer> p = ensure("positive",
                     v -> v > 0
                             ? Outcome.ok()
                             : Outcome.fail("negative", "got " + v));
@@ -48,7 +48,7 @@ class PostconditionTest {
         @Test
         @DisplayName("Outcome.fail's name is preserved (distinct from description)")
         void preservesFailureName() {
-            Postcondition<Integer> p = ensure("positive",
+            Postcondition.Leaf<Integer> p = ensure("positive",
                     v -> v > 0
                             ? Outcome.ok()
                             : Outcome.fail("negative", "got " + v));
@@ -62,7 +62,7 @@ class PostconditionTest {
         @Test
         @DisplayName("a thrown exception fills failureName with the description (synthetic)")
         void thrownExceptionUsesSyntheticName() {
-            Postcondition<Integer> p = ensure("checked", v -> {
+            Postcondition.Leaf<Integer> p = ensure("checked", v -> {
                 throw new IllegalStateException("boom");
             });
 
@@ -76,7 +76,7 @@ class PostconditionTest {
         @Test
         @DisplayName("passed result has empty failureName")
         void passedResultEmptyFailureName() {
-            Postcondition<String> p = ensure("non-empty",
+            Postcondition.Leaf<String> p = ensure("non-empty",
                     s -> s.isEmpty()
                             ? Outcome.fail("empty", "was empty")
                             : Outcome.ok());
@@ -90,7 +90,7 @@ class PostconditionTest {
         @Test
         @DisplayName("a thrown RuntimeException is captured as a failure")
         void thrownExceptionCaptured() {
-            Postcondition<Integer> p = ensure("checked", v -> {
+            Postcondition.Leaf<Integer> p = ensure("checked", v -> {
                 throw new IllegalStateException("boom");
             });
 
@@ -100,19 +100,6 @@ class PostconditionTest {
             assertThat(r.failureReason()).contains("boom");
         }
 
-        @Test
-        @DisplayName("evaluateAll on a leaf returns a singleton list")
-        void evaluateAllLeaf() {
-            Postcondition<String> p = ensure("non-empty",
-                    s -> s.isEmpty()
-                            ? Outcome.fail("empty", "")
-                            : Outcome.ok());
-
-            List<PostconditionResult> results = p.evaluateAll("hello");
-
-            assertThat(results).hasSize(1);
-            assertThat(results.get(0).passed()).isTrue();
-        }
     }
 
     @Nested

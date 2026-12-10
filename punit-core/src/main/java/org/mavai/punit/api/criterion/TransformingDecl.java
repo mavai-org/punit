@@ -132,7 +132,7 @@ public final class TransformingDecl<O, T> implements Decl<O> {
                             + ".where(...) / .satisfies(...) / .judgedBy(...) check first");
         }
         List<Postcondition<T>> next = new ArrayList<>(postconditions);
-        next.set(next.size() - 1, next.get(next.size() - 1).asOptional());
+        next.set(next.size() - 1, JudgedChecks.optional(next.get(next.size() - 1)));
         return new TransformingDecl<>(posture, transform, next, name, optionalSlack);
     }
 

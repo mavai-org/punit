@@ -1,6 +1,5 @@
 package org.mavai.punit.api;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -82,29 +81,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      */
     boolean required();
 
-    /**
-     * Evaluate this postcondition and return one summary result.
-     *
-     * <p>This signature is well-defined for the {@link Leaf} variant,
-     * whose predicate sees the produced value alone. The {@link Matching}
-     * variant requires both an expected and an actual value, and so
-     * throws on this method — callers in the engine pattern-match on
-     * the variant and route to {@link Matching#match(Object, Object)}
-     * directly.
-     */
-    PostconditionResult evaluate(T value);
-
-    /**
-     * Evaluate this postcondition and return every contributing
-     * result. For a {@link Leaf} this is a singleton list. For a
-     * {@link Matching} this is undefined without an expected value
-     * — see {@link #evaluate(Object)}.
-     */
-    List<PostconditionResult> evaluateAll(T value);
-
-    /** This postcondition as an optional check of its criterion. */
-    Postcondition<T> asOptional();
-
     // ── Authoring entry point ───────────────────────────────────────
 
     /**
@@ -115,7 +91,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      * postcondition's result per sample; whether a failure becomes
      * an assertion failure is decided later by the test, not here.
      */
-    static <T> Postcondition<T> ensure(String description, PostconditionCheck<T> check) {
+    static <T> Leaf<T> ensure(String description, PostconditionCheck<T> check) {
         return new Leaf<>(description, check);
     }
 
@@ -138,7 +114,11 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             this(description, check, true);
         }
 
-        @Override
+        /**
+         * Evaluate the check against the value. A {@link RuntimeException}
+         * from the check is folded into a failed result carrying the
+         * exception's message.
+         */
         public PostconditionResult evaluate(T value) {
             Outcome<Void> result;
             try {
@@ -155,15 +135,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             };
         }
 
-        @Override
-        public Leaf<T> asOptional() {
-            return new Leaf<>(description, check, false);
-        }
-
-        @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
-        }
     }
 
     /**
@@ -176,11 +147,8 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      * on the criterion builder; the expected value is sourced at
      * sample time from the input's {@link Expected#expected()}.
      *
-     * <p>This variant cannot be evaluated through the value-only
-     * {@link #evaluate(Object)} method on the sealed interface — the
-     * engine pattern-matches on the variant and calls
-     * {@link #match(Object, Object)} directly. The interface-method
-     * implementation throws to surface engine-side misuse.
+     * <p>A criterion evaluates it through {@link #match(Object, Object)},
+     * with the expected value of the trial.
      */
     record Matching<T>(String description, ValueMatcher<T> matcher, boolean required)
             implements Postcondition<T> {
@@ -226,26 +194,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             };
         }
 
-        @Override
-        public PostconditionResult evaluate(T value) {
-            throw new IllegalStateException(
-                    "Matching postcondition '" + description
-                            + "' requires an expected value; the engine must "
-                            + "pattern-match on the Postcondition variant and "
-                            + "route Matching through Matching.match(expected, actual). "
-                            + "Reaching Postcondition.evaluate(value) on a Matching "
-                            + "variant indicates an engine-side defect.");
-        }
-
-        @Override
-        public Matching<T> asOptional() {
-            return new Matching<>(description, matcher, false);
-        }
-
-        @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
-        }
     }
 
     /**
@@ -268,22 +216,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             }
         }
 
-        @Override
-        public PostconditionResult evaluate(T value) {
-            throw new IllegalStateException(
-                    "The check '" + description + "' needs the trial's input. Evaluate the "
-                            + "criterion through its contract, which supplies the input.");
-        }
-
-        @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
-        }
-
-        @Override
-        public InputAware<T> asOptional() {
-            return new InputAware<>(description, check, false);
-        }
     }
 
     /**
@@ -330,6 +262,20 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             return new Judged<>(judge, response, rubric, true);
         }
 
+        /**
+         * A judged check with every part stated, as the criterion
+         * builders make it.
+         *
+         * @param rubric where the rubric comes from; empty when the
+         *     judge takes none
+         * @param required whether the check is required
+         */
+        public static <T> Judged<T> of(Judge judge, Function<T, String> response,
+                Optional<RubricSource> rubric, boolean required) {
+            Objects.requireNonNull(rubric, "rubric");
+            return new Judged<>(judge, response, rubric.orElse(null), required);
+        }
+
         /** The judge this check is put to. */
         public Judge judge() {
             return judge;
@@ -353,23 +299,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
         @Override
         public boolean required() {
             return required;
-        }
-
-        @Override
-        public PostconditionResult evaluate(T value) {
-            throw new IllegalStateException(
-                    "The check '" + description() + "' needs the trial's input. Evaluate "
-                            + "the criterion through its contract, which supplies the input.");
-        }
-
-        @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
-        }
-
-        @Override
-        public Judged<T> asOptional() {
-            return new Judged<>(judge, response, rubric, false);
         }
     }
 }

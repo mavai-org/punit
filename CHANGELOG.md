@@ -104,6 +104,13 @@ carry them.
   run, and such a record has `junitPassed` false. The XML record is
   unchanged. `InputCheck` and `RubricSource` no longer expose the methods
   that run them.
+- **A postcondition evaluates only where it can.** `Postcondition` no
+  longer declares `evaluate(value)`, `evaluateAll(value)` or
+  `asOptional()`: a matching, input-aware or judged check cannot be
+  evaluated from the value alone, and threw. `ensure(...)` returns a
+  `Postcondition.Leaf`, which keeps `evaluate(value)`; a matching check
+  keeps `match(expected, actual)`. A check is made optional with
+  `.optional()` on its criterion's declaration.
 - **The format conformance tests run again when the corpus pin moves.**
   The fetched corpus was not an input of the test task, so a build after
   a moved pin could reuse the previous corpus's result.

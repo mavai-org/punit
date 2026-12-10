@@ -155,77 +155,95 @@ final class DirectCriterion<O> implements Criterion<O> {
     static <T> CriterionSampleResult evaluateChain(
             String id, List<Postcondition<T>> chain, T value, Optional<T> expected,
             Optional<OptionalSlack> optionalSlack, TrialContext trial) {
-        List<PostconditionResult> results = new ArrayList<>();
+        long declared = chain.stream().filter(p -> !p.required()).count();
         // The largest slack this trial could still be granted: a
         // percentage's budget grows with the optional checks that apply.
-        int optionalDeclared = 0;
+        int largestBudget = optionalSlack.map(slack -> slack.resolve((int) declared)).orElse(0);
+        List<PostconditionResult> results = new ArrayList<>();
+        Standing standing = new Standing();
         for (Postcondition<T> p : chain) {
-            if (!p.required()) {
-                optionalDeclared++;
-            }
+            boolean definitelyFailed = standing.failed(largestBudget);
+            Optional<PostconditionResult> result =
+                    evaluateOne(id, p, value, expected, trial, definitelyFailed);
+            result.ifPresent(r -> {
+                results.add(r);
+                standing.add(r);
+            });
         }
-        final int declared = optionalDeclared;
-        int largestBudget = optionalSlack.map(slack -> slack.resolve(declared)).orElse(0);
-        boolean requiredFailed = false;
-        boolean undecided = false;
-        int optionalApplicable = 0;
-        int optionalFailed = 0;
-        for (Postcondition<T> p : chain) {
-            boolean definitelyFailed = requiredFailed || optionalFailed > largestBudget;
-            List<PostconditionResult> pResults = switch (p) {
-                case Postcondition.Leaf<T> leaf -> leaf.evaluateAll(value);
-                case Postcondition.Matching<T> m -> List.of(m.match(
-                        expected.orElseThrow(() -> new IllegalStateException(
-                                "criterion '" + id + "' has matching postcondition '"
-                                        + m.description() + "' but no expected value was "
-                                        + "supplied; the sampling-construction guard "
-                                        + "should have caught this — the sampling's input "
-                                        + "type must implement org.mavai.punit.api.Expected.")),
-                        value));
-                case Postcondition.InputAware<T> aware ->
-                        List.of(TrialChecks.check(aware, trial, value));
-                case Postcondition.Judged<T> judged -> {
-                    if (!TrialChecks.appliesTo(judged, trial)) {
-                        yield List.of();
-                    }
-                    if (definitelyFailed) {
-                        yield List.of(TrialChecks.skipped(judged));
-                    }
-                    try {
-                        yield List.of(TrialChecks.ask(judged, trial, value));
-                    } catch (JudgeDefectException defect) {
-                        throw defect.inCriterion(id);
-                    }
-                }
-            };
-            results.addAll(pResults);
-            for (PostconditionResult r : pResults) {
-                if (r.skipped()) {
-                    continue;
-                }
-                if (r.undecided()) {
-                    undecided = true;
-                }
-                if (r.required()) {
-                    if (r.failed()) {
-                        requiredFailed = true;
-                    }
-                } else {
-                    optionalApplicable++;
-                    if (r.failed()) {
-                        optionalFailed++;
-                    }
-                }
-            }
-        }
-        final int applicable = optionalApplicable;
-        int budget = optionalSlack.map(slack -> slack.resolve(applicable)).orElse(0);
-        boolean failed = requiredFailed || optionalFailed > budget;
-        if (failed) {
+        int budget = optionalSlack.map(slack -> slack.resolve(standing.optionalApplicable))
+                .orElse(0);
+        if (standing.failed(budget)) {
             return CriterionSampleResult.fail(id, results);
         }
-        return undecided
+        return standing.undecided
                 ? CriterionSampleResult.undecided(id, results)
                 : CriterionSampleResult.pass(id, results);
+    }
+
+    /**
+     * Evaluates one check for a trial; empty for a judged check that
+     * does not apply to the trial's input.
+     */
+    private static <T> Optional<PostconditionResult> evaluateOne(
+            String id, Postcondition<T> p, T value, Optional<T> expected, TrialContext trial,
+            boolean definitelyFailed) {
+        return switch (p) {
+            case Postcondition.Leaf<T> leaf -> Optional.of(leaf.evaluate(value));
+            case Postcondition.Matching<T> m -> Optional.of(m.match(
+                    expected.orElseThrow(() -> new IllegalStateException(
+                            "criterion '" + id + "' has matching postcondition '"
+                                    + m.description() + "' but no expected value was "
+                                    + "supplied; the sampling-construction guard "
+                                    + "should have caught this — the sampling's input "
+                                    + "type must implement org.mavai.punit.api.Expected.")),
+                    value));
+            case Postcondition.InputAware<T> aware ->
+                    Optional.of(TrialChecks.check(aware, trial, value));
+            case Postcondition.Judged<T> judged -> {
+                if (!TrialChecks.appliesTo(judged, trial)) {
+                    yield Optional.empty();
+                }
+                if (definitelyFailed) {
+                    yield Optional.of(TrialChecks.skipped(judged));
+                }
+                try {
+                    yield Optional.of(TrialChecks.ask(judged, trial, value));
+                } catch (JudgeDefectException defect) {
+                    throw defect.inCriterion(id);
+                }
+            }
+        };
+    }
+
+    /** A trial's standing so far, over the checks evaluated. */
+    private static final class Standing {
+
+        private boolean requiredFailed;
+        private boolean undecided;
+        private int optionalApplicable;
+        private int optionalFailed;
+
+        void add(PostconditionResult r) {
+            switch (r.status()) {
+                case SKIPPED -> {
+                    return;
+                }
+                case UNDECIDED -> undecided = true;
+                case PASSED, FAILED -> {
+                }
+            }
+            if (r.required()) {
+                requiredFailed |= r.failed();
+            } else {
+                optionalApplicable++;
+                if (r.failed()) {
+                    optionalFailed++;
+                }
+            }
+        }
+
+        boolean failed(int budget) {
+            return requiredFailed || optionalFailed > budget;
+        }
     }
 }

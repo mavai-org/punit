@@ -7,7 +7,10 @@ import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.RubricUse;
 
-/** Builds the judged checks of a criterion, refusing a judge misused. */
+/**
+ * Builds the checks of a criterion: judged checks, refusing a judge
+ * misused, and the optional form of any check.
+ */
 final class JudgedChecks {
 
     private JudgedChecks() {
@@ -40,6 +43,20 @@ final class JudgedChecks {
                             + "it one. Use judgedBy(judge) without a rubric.");
         }
         return Postcondition.Judged.by(judge, response, rubric);
+    }
+
+    /** The check as an optional check of its criterion. */
+    static <T> Postcondition<T> optional(Postcondition<T> check) {
+        return switch (check) {
+            case Postcondition.Leaf<T> leaf ->
+                    new Postcondition.Leaf<>(leaf.description(), leaf.check(), false);
+            case Postcondition.Matching<T> matching ->
+                    new Postcondition.Matching<>(matching.description(), matching.matcher(), false);
+            case Postcondition.InputAware<T> aware ->
+                    new Postcondition.InputAware<>(aware.description(), aware.check(), false);
+            case Postcondition.Judged<T> judged ->
+                    Postcondition.Judged.of(judged.judge(), judged.response(), judged.rubric(), false);
+        };
     }
 
     /** The whole value as the judged text: a String as it is. */
