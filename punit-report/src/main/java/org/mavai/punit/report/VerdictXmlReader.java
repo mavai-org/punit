@@ -4,18 +4,30 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.spec.DeliveryCause;
+import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.PostconditionStandings;
+import org.mavai.punit.api.spec.Verdict;
+import org.mavai.punit.verdict.CriterionMode;
+import org.mavai.punit.verdict.CriterionRow;
+import org.mavai.punit.verdict.ExpirationStatus;
+import org.mavai.punit.verdict.PerCriterionStructure;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.TerminationReason;
 import org.mavai.punit.api.ServiceContractAttributes;
@@ -106,7 +118,7 @@ public final class VerdictXmlReader {
         // configuration errors and no verdict value; its verdict is read
         // as INCONCLUSIVE, and the decision states the refusal.
         List<ConfigurationError> configurationErrors = optionalAttribute(verdictEl, "configuration-error")
-                .map(list -> java.util.Arrays.stream(list.trim().split("\\s+"))
+                .map(list -> Arrays.stream(list.trim().split("\\s+"))
                         .map(ConfigurationError::valueOf)
                         .toList())
                 .orElse(List.of());
@@ -124,19 +136,19 @@ public final class VerdictXmlReader {
                 configurationErrors.isEmpty() ? Optional.empty() : termination.details(),
                 optionalAttribute(verdictEl, "decision-rule").flatMap(DecisionRule::fromId),
                 List.of(),
-                java.util.OptionalDouble.empty(),
-                java.util.OptionalDouble.empty());
+                OptionalDouble.empty(),
+                OptionalDouble.empty());
 
         // The reader is permissive: a <legacy-aggregate> element that
         // appears inside <per-criterion> (from a 1.1 emitter still in
         // service) is silently ignored. The transitional surface was
         // removed in verdict-1.2.xsd; older emitters' output continues
         // to parse without surprise.
-        Optional<org.mavai.punit.verdict.PerCriterionStructure> perCriterion =
+        Optional<PerCriterionStructure> perCriterion =
                 optionalElement(root, "per-criterion")
                         .flatMap(this::readPerCriterionStructure);
 
-        Optional<org.mavai.punit.api.spec.PostconditionStandings> standings =
+        Optional<PostconditionStandings> standings =
                 optionalElement(root, "postcondition-standings")
                         .map(this::readPostconditionStandings);
 
@@ -162,21 +174,21 @@ public final class VerdictXmlReader {
      * the counts and identities are the binding content this reader
      * consumes).
      */
-    private org.mavai.punit.api.spec.PostconditionStandings readPostconditionStandings(
+    private PostconditionStandings readPostconditionStandings(
             Element standingsEl) {
-        java.util.List<org.mavai.punit.api.spec.PostconditionStandings.CriterionStandings>
-                criteria = new java.util.ArrayList<>();
+        List<PostconditionStandings.CriterionStandings>
+                criteria = new ArrayList<>();
         NodeList criterionNodes = standingsEl.getElementsByTagNameNS(
                 VerdictXmlWriter.NAMESPACE, "criterion");
         for (int i = 0; i < criterionNodes.getLength(); i++) {
             Element criterionEl = (Element) criterionNodes.item(i);
-            java.util.List<org.mavai.punit.api.spec.PostconditionStandings.Row> rows =
-                    new java.util.ArrayList<>();
+            List<PostconditionStandings.Row> rows =
+                    new ArrayList<>();
             NodeList rowNodes = criterionEl.getElementsByTagNameNS(
                     VerdictXmlWriter.NAMESPACE, "row");
             for (int j = 0; j < rowNodes.getLength(); j++) {
                 Element rowEl = (Element) rowNodes.item(j);
-                rows.add(new org.mavai.punit.api.spec.PostconditionStandings.Row(
+                rows.add(new PostconditionStandings.Row(
                         Integer.parseInt(rowEl.getAttribute("input-index")),
                         rowEl.getAttribute("check"),
                         Boolean.parseBoolean(rowEl.getAttribute("optional")),
@@ -186,15 +198,15 @@ public final class VerdictXmlReader {
                         optionalInt(rowEl, "cannot-judge").orElse(0),
                         optionalInt(rowEl, "judge-undelivered").orElse(0)));
             }
-            criteria.add(new org.mavai.punit.api.spec.PostconditionStandings.CriterionStandings(
+            criteria.add(new PostconditionStandings.CriterionStandings(
                     criterionEl.getAttribute("name"),
                     optionalAttribute(criterionEl, "optional-slack"),
                     rows));
         }
-        return new org.mavai.punit.api.spec.PostconditionStandings(criteria);
+        return new PostconditionStandings(criteria);
     }
 
-    private Optional<org.mavai.punit.verdict.PerCriterionStructure> readPerCriterionStructure(
+    private Optional<PerCriterionStructure> readPerCriterionStructure(
             Element perCriterionEl) {
         NodeList rows = perCriterionEl.getElementsByTagNameNS(
                 VerdictXmlWriter.NAMESPACE, "criterion");
@@ -202,11 +214,11 @@ public final class VerdictXmlReader {
         if (rows.getLength() == 0 && compositeEl.isEmpty()) {
             return Optional.empty();
         }
-        java.util.List<org.mavai.punit.verdict.CriterionRow> criteria =
-                new java.util.ArrayList<>(rows.getLength());
+        List<CriterionRow> criteria =
+                new ArrayList<>(rows.getLength());
         for (int i = 0; i < rows.getLength(); i++) {
             Element r = (Element) rows.item(i);
-            org.mavai.punit.api.spec.Verdict v = org.mavai.punit.api.spec.Verdict.valueOf(
+            Verdict v = Verdict.valueOf(
                     r.getAttribute("verdict"));
             int pass = Integer.parseInt(r.getAttribute("pass"));
             int fail = Integer.parseInt(r.getAttribute("fail"));
@@ -215,9 +227,9 @@ public final class VerdictXmlReader {
             boolean decidedByJudgeFailures =
                     "decided-by-judge-failures".equals(r.getAttribute("cause"));
             List<JudgeActivity> judges = readJudges(r);
-            if (org.mavai.punit.verdict.CriterionMode.OBSERVATIONAL.label()
+            if (CriterionMode.OBSERVATIONAL.label()
                     .equals(r.getAttribute("mode"))) {
-                criteria.add(org.mavai.punit.verdict.CriterionRow.observational(
+                criteria.add(CriterionRow.observational(
                         r.getAttribute("id"), v, pass, fail, inc)
                         .judged(undecided, decidedByJudgeFailures, judges));
                 continue;
@@ -226,43 +238,43 @@ public final class VerdictXmlReader {
                     .map(Double::parseDouble).orElse(Double.NaN);
             double threshold = optionalAttribute(r, "threshold")
                     .map(Double::parseDouble).orElse(Double.NaN);
-            criteria.add(new org.mavai.punit.verdict.CriterionRow(
+            criteria.add(new CriterionRow(
                     r.getAttribute("id"), v, pass, fail, inc, observed, threshold,
                     optionalAttribute(r, "decision-rule").flatMap(DecisionRule::fromId),
                     // Read as stated, never derived from the threshold.
                     optionalAttribute(r, "required-pass")
-                            .map(c -> java.util.OptionalInt.of(Integer.parseInt(c)))
-                            .orElse(java.util.OptionalInt.empty()))
+                            .map(c -> OptionalInt.of(Integer.parseInt(c)))
+                            .orElse(OptionalInt.empty()))
                     .judged(undecided, decidedByJudgeFailures, judges));
         }
-        org.mavai.punit.api.spec.Verdict composite = compositeEl
-                .map(e -> org.mavai.punit.api.spec.Verdict.valueOf(e.getAttribute("value")))
+        Verdict composite = compositeEl
+                .map(e -> Verdict.valueOf(e.getAttribute("value")))
                 // Fallback: when an emitter wrote <criterion> rows without
                 // a <composite> (a defensive read; producing emitters always
                 // pair the two), recompute from the rows.
                 .orElseGet(() -> {
-                    java.util.List<org.mavai.punit.api.spec.Verdict> vs =
-                            new java.util.ArrayList<>(criteria.size());
+                    List<Verdict> vs =
+                            new ArrayList<>(criteria.size());
                     for (var row : criteria) vs.add(row.verdict());
-                    return org.mavai.punit.api.spec.Verdict.aggregate(vs);
+                    return Verdict.aggregate(vs);
                 });
-        org.mavai.punit.api.spec.EnforcementMode mode = compositeEl
+        EnforcementMode mode = compositeEl
                 .flatMap(e -> optionalAttribute(e, "mode"))
                 .map(VerdictXmlReader::enforcementMode)
-                .orElse(org.mavai.punit.api.spec.EnforcementMode.ENFORCED);
-        return Optional.of(new org.mavai.punit.verdict.PerCriterionStructure(
+                .orElse(EnforcementMode.ENFORCED);
+        return Optional.of(new PerCriterionStructure(
                 criteria, composite, mode));
     }
 
     /** What each judge a criterion row names did. */
     private List<JudgeActivity> readJudges(Element criterionEl) {
-        List<JudgeActivity> judges = new java.util.ArrayList<>();
+        List<JudgeActivity> judges = new ArrayList<>();
         NodeList judgeNodes = criterionEl.getElementsByTagNameNS(VerdictXmlWriter.NAMESPACE, "judge");
         for (int i = 0; i < judgeNodes.getLength(); i++) {
             Element j = (Element) judgeNodes.item(i);
-            Map<DeliveryCause, Integer> byCause = new java.util.HashMap<>();
-            List<JudgeActivity.Error> errors = new java.util.ArrayList<>();
-            List<JudgeActivity.FailedTrial> failedTrials = new java.util.ArrayList<>();
+            Map<DeliveryCause, Integer> byCause = new HashMap<>();
+            List<JudgeActivity.Error> errors = new ArrayList<>();
+            List<JudgeActivity.FailedTrial> failedTrials = new ArrayList<>();
             NodeList children = j.getChildNodes();
             for (int c = 0; c < children.getLength(); c++) {
                 if (!(children.item(c) instanceof Element child)) {
@@ -306,9 +318,9 @@ public final class VerdictXmlReader {
                 new XmlReadException("Unknown delivery cause: " + token, null));
     }
 
-    private static org.mavai.punit.api.spec.EnforcementMode enforcementMode(String label) {
-        for (org.mavai.punit.api.spec.EnforcementMode mode
-                : org.mavai.punit.api.spec.EnforcementMode.values()) {
+    private static EnforcementMode enforcementMode(String label) {
+        for (EnforcementMode mode
+                : EnforcementMode.values()) {
             if (mode.label().equals(label)) {
                 return mode;
             }
@@ -376,12 +388,12 @@ public final class VerdictXmlReader {
             }
         }
 
-        Optional<org.mavai.punit.api.spec.Verdict> verdict = optionalAttribute(el, "verdict")
-                .map(org.mavai.punit.api.spec.Verdict::valueOf);
-        Optional<org.mavai.punit.api.spec.EnforcementMode> mode = verdict.map(v ->
+        Optional<Verdict> verdict = optionalAttribute(el, "verdict")
+                .map(Verdict::valueOf);
+        Optional<EnforcementMode> mode = verdict.map(v ->
                 optionalAttribute(el, "mode")
                         .map(VerdictXmlReader::enforcementMode)
-                        .orElse(org.mavai.punit.api.spec.EnforcementMode.ENFORCED));
+                        .orElse(EnforcementMode.ENFORCED));
         List<LatencyEvaluation> evaluations = new ArrayList<>();
         Optional<Element> evaluationsEl = optionalElement(el, "evaluations");
         if (evaluationsEl.isPresent()) {
@@ -419,8 +431,8 @@ public final class VerdictXmlReader {
                         : LatencyEvaluation.Provenance.BASELINE_DERIVED,
                 evaluationStatus(e.getAttribute("status")),
                 optionalAttribute(e, "baseline-confidence")
-                        .map(v -> java.util.OptionalDouble.of(Double.parseDouble(v)))
-                        .orElse(java.util.OptionalDouble.empty()),
+                        .map(v -> OptionalDouble.of(Double.parseDouble(v)))
+                        .orElse(OptionalDouble.empty()),
                 optionalInt(e, "baseline-rank"),
                 optionalInt(e, "baseline-n"),
                 rule.get(),
@@ -436,16 +448,16 @@ public final class VerdictXmlReader {
                 : LatencyEvaluation.Status.valueOf(status);
     }
 
-    private java.util.OptionalLong optionalLong(Element e, String name) {
+    private OptionalLong optionalLong(Element e, String name) {
         return optionalAttribute(e, name)
-                .map(v -> java.util.OptionalLong.of(Long.parseLong(v)))
-                .orElse(java.util.OptionalLong.empty());
+                .map(v -> OptionalLong.of(Long.parseLong(v)))
+                .orElse(OptionalLong.empty());
     }
 
-    private java.util.OptionalInt optionalInt(Element e, String name) {
+    private OptionalInt optionalInt(Element e, String name) {
         return optionalAttribute(e, name)
-                .map(v -> java.util.OptionalInt.of(Integer.parseInt(v)))
-                .orElse(java.util.OptionalInt.empty());
+                .map(v -> OptionalInt.of(Integer.parseInt(v)))
+                .orElse(OptionalInt.empty());
     }
 
     private StatisticalAnalysis readStatistics(Element root) {
@@ -471,7 +483,7 @@ public final class VerdictXmlReader {
                     optionalDouble(el, "design-alternative-rate"),
                     optionalDouble(el, "design-power"),
                     optionalDouble(el, "resolved-test-power"),
-                    java.util.OptionalDouble.empty()));
+                    OptionalDouble.empty()));
         }
         return new StatisticalAnalysis(
                 Double.parseDouble(el.getAttribute("confidence-level")),
@@ -484,10 +496,10 @@ public final class VerdictXmlReader {
         );
     }
 
-    private java.util.OptionalDouble optionalDouble(Element e, String name) {
+    private OptionalDouble optionalDouble(Element e, String name) {
         return optionalAttribute(e, name)
-                .map(v -> java.util.OptionalDouble.of(Double.parseDouble(v)))
-                .orElse(java.util.OptionalDouble.empty());
+                .map(v -> OptionalDouble.of(Double.parseDouble(v)))
+                .orElse(OptionalDouble.empty());
     }
 
     private BaselineSummary readBaseline(Element el) {
@@ -529,17 +541,17 @@ public final class VerdictXmlReader {
     private ExpirationInfo readExpiration(Element el) {
         String statusName = el.getAttribute("status");
         Optional<Instant> expiresAt = optionalAttribute(el, "expires-at").map(Instant::parse);
-        org.mavai.punit.verdict.ExpirationStatus status = parseExpirationStatus(statusName);
+        ExpirationStatus status = parseExpirationStatus(statusName);
         return new ExpirationInfo(status, expiresAt);
     }
 
-    private org.mavai.punit.verdict.ExpirationStatus parseExpirationStatus(String name) {
+    private ExpirationStatus parseExpirationStatus(String name) {
         return switch (name) {
-            case "NO_EXPIRATION" -> org.mavai.punit.verdict.ExpirationStatus.noExpiration();
-            case "VALID" -> org.mavai.punit.verdict.ExpirationStatus.valid(Duration.ZERO);
-            case "EXPIRING_SOON" -> org.mavai.punit.verdict.ExpirationStatus.expiringSoon(Duration.ZERO, 0.0);
-            case "EXPIRING_IMMINENTLY" -> org.mavai.punit.verdict.ExpirationStatus.expiringImminently(Duration.ZERO, 0.0);
-            case "EXPIRED" -> org.mavai.punit.verdict.ExpirationStatus.expired(Duration.ZERO);
+            case "NO_EXPIRATION" -> ExpirationStatus.noExpiration();
+            case "VALID" -> ExpirationStatus.valid(Duration.ZERO);
+            case "EXPIRING_SOON" -> ExpirationStatus.expiringSoon(Duration.ZERO, 0.0);
+            case "EXPIRING_IMMINENTLY" -> ExpirationStatus.expiringImminently(Duration.ZERO, 0.0);
+            case "EXPIRED" -> ExpirationStatus.expired(Duration.ZERO);
             default -> throw new XmlReadException("Unknown expiration status: " + name, null);
         };
     }

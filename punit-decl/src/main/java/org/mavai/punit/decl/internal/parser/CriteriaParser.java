@@ -5,10 +5,12 @@ import static org.mavai.punit.decl.internal.parser.Yaml.isUnitIntervalRate;
 import static org.mavai.punit.decl.internal.parser.Yaml.requireMapping;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.mavai.punit.api.criterion.OptionalSlack;
 import org.mavai.punit.decl.internal.model.CriterionDeclaration;
 import org.mavai.punit.decl.internal.model.FormDeclaration;
 import org.mavai.punit.decl.internal.model.PostconditionForm;
@@ -28,7 +30,7 @@ final class CriteriaParser {
     private static final Set<String> CRITERION_KEYS = criterionKeys();
 
     private static Set<String> criterionKeys() {
-        Set<String> keys = new java.util.HashSet<>(Set.of(
+        Set<String> keys = new HashSet<>(Set.of(
                 "name",
                 "threshold",
                 "threshold-origin",
@@ -148,7 +150,7 @@ final class CriteriaParser {
             origin = name;
         }
 
-        org.mavai.punit.api.criterion.OptionalSlack optionalSlack = null;
+        OptionalSlack optionalSlack = null;
         Object slackValue = data.get("optional-slack");
         if (slackValue != null) {
             // The %-suffix is the count/fraction disambiguator (partial
@@ -158,10 +160,10 @@ final class CriteriaParser {
             // or a non-integer count is refused, never guessed at.
             if (slackValue instanceof Integer count && !(slackValue instanceof Boolean)
                     && count >= 0) {
-                optionalSlack = org.mavai.punit.api.criterion.OptionalSlack.count(count);
+                optionalSlack = OptionalSlack.count(count);
             } else if (slackValue instanceof String spelling) {
                 try {
-                    optionalSlack = org.mavai.punit.api.criterion.OptionalSlack.percent(spelling);
+                    optionalSlack = OptionalSlack.percent(spelling);
                 } catch (IllegalArgumentException malformed) {
                     optionalSlack = null;
                 }

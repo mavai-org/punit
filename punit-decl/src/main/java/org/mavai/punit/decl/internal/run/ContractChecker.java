@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.mavai.punit.api.FactorBundle;
+import org.mavai.punit.decl.ContractCheck;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
@@ -66,7 +67,7 @@ public final class ContractChecker {
         // lookup falls through to the project root — nearest first,
         // never this module's own internals.
         ServicesResolver services = ServicesResolver.resolve(
-                org.mavai.punit.decl.ContractCheck.class, servicesFile, registry,
+                ContractCheck.class, servicesFile, registry,
                 ServicesResolver.Posture.STRICT);
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);

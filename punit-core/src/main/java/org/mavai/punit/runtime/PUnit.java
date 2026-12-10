@@ -10,9 +10,13 @@ import java.util.function.Supplier;
 
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.criterion.CriterionPosture;
 import org.mavai.punit.api.spec.Spec;
+import org.mavai.punit.api.spec.SpecCriterionDeriver;
 import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.TypedSpec;
+import org.mavai.punit.internal.engine.explore.ExplorationsResolver;
+import org.mavai.punit.internal.engine.optimize.OptimizationsResolver;
 import org.mavai.punit.internal.runtime.BaselineEmitter;
 import org.mavai.punit.internal.runtime.BaselineProviderResolver;
 import org.mavai.punit.internal.runtime.EmpiricalTestComposer;
@@ -421,13 +425,13 @@ public final class PUnit {
     private static void driveAndEmitExplore(Experiment experiment) {
         drive(experiment);
         ExploreEmitter.emit(experiment,
-                org.mavai.punit.internal.engine.explore.ExplorationsResolver.resolveDir());
+                ExplorationsResolver.resolveDir());
     }
 
     private static void driveAndEmitOptimize(Experiment experiment) {
         drive(experiment);
         OptimizeEmitter.emit(experiment,
-                org.mavai.punit.internal.engine.optimize.OptimizationsResolver.resolveDir());
+                OptimizationsResolver.resolveDir());
     }
 
     /**
@@ -996,7 +1000,7 @@ public final class PUnit {
                     for (org.mavai.punit.api.criterion.Criterion<O> criterion
                             : serviceContract.effectiveCriteria()) {
                         if (criterion.posture().kind()
-                                == org.mavai.punit.api.criterion.CriterionPosture
+                                == CriterionPosture
                                         .Kind.STATISTICAL_CONTRACTUAL) {
                             return true;
                         }
@@ -1312,8 +1316,8 @@ public final class PUnit {
             // auto-derived list so the gates fire even with no
             // test-builder calls.
             if (requiredCriteria.isEmpty()) {
-                org.mavai.punit.api.spec.SpecCriterionDeriver deriver =
-                        org.mavai.punit.api.spec.SpecCriterionDeriver.lookup();
+                SpecCriterionDeriver deriver =
+                        SpecCriterionDeriver.lookup();
                 requiredCriteria.addAll(deriver.<OT>deriveAll(serviceContract.effectiveCriteria()
                         .stream()
                         .map(org.mavai.punit.api.criterion.Criterion::posture)
@@ -1439,7 +1443,7 @@ public final class PUnit {
                 ServiceContract<FT, IT, OT> serviceContract) {
             Optional<String> contractRefOpt = serviceContract.effectiveCriteria().stream()
                     .map(org.mavai.punit.api.criterion.Criterion::posture)
-                    .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                    .map(CriterionPosture::contractRef)
                     .filter(Optional::isPresent)
                     .map(Optional::get)
                     .findFirst();
@@ -1632,7 +1636,7 @@ public final class PUnit {
                             raw, profile, declarations);
                     Optional<String> contractRef = serviceContract.effectiveCriteria().stream()
                             .map(org.mavai.punit.api.criterion.Criterion::posture)
-                            .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                            .map(CriterionPosture::contractRef)
                             .filter(Optional::isPresent)
                             .map(Optional::get)
                             .findFirst();

@@ -1,6 +1,7 @@
 package org.mavai.punit.lm.api;
 
 import java.util.Map;
+import org.mavai.outcome.Outcome;
 import org.mavai.punit.lm.ConfiguredLanguageModel;
 import org.mavai.punit.lm.LanguageModelServiceType;
 
@@ -42,7 +43,7 @@ public final class LanguageModels {
                 new LanguageModelServiceType().configure("language-model", configuration);
         return new LanguageModel() {
             @Override
-            public org.mavai.outcome.Outcome<LmReply> invoke(Object input) {
+            public Outcome<LmReply> invoke(Object input) {
                 return configured.exchange(input);
             }
 

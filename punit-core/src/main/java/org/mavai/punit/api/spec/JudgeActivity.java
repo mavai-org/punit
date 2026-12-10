@@ -1,10 +1,13 @@
 package org.mavai.punit.api.spec;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 
 import org.mavai.outcome.Outcome;
@@ -80,9 +83,9 @@ public record JudgeActivity(
         }
 
         /** The HTTP status the judge's provider answered with, where there was one. */
-        public java.util.OptionalInt status() {
+        public OptionalInt status() {
             return httpStatus == JudgeFinding.NO_STATUS
-                    ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(httpStatus);
+                    ? OptionalInt.empty() : OptionalInt.of(httpStatus);
         }
 
 
@@ -114,14 +117,14 @@ public record JudgeActivity(
         Objects.requireNonNull(undeliveredByCause, "undeliveredByCause");
         Map<DeliveryCause, Integer> byToken = byToken();
         byToken.putAll(undeliveredByCause);
-        undeliveredByCause = java.util.Collections.unmodifiableMap(byToken);
+        undeliveredByCause = Collections.unmodifiableMap(byToken);
         errors = List.copyOf(Objects.requireNonNull(errors, "errors"));
         failedTrials = List.copyOf(Objects.requireNonNull(failedTrials, "failedTrials"));
     }
 
     /** An empty map of causes, in the order of their tokens. */
     private static Map<DeliveryCause, Integer> byToken() {
-        return new TreeMap<>(java.util.Comparator.comparing(DeliveryCause::token));
+        return new TreeMap<>(Comparator.comparing(DeliveryCause::token));
     }
 
     /** Trials on which the judge was asked and reached no decision. */

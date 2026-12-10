@@ -16,8 +16,6 @@ import org.mavai.outcome.Outcome;
  */
 public final class JudgeAnswer {
 
-    private static final int NO_STATUS = 0;
-
     private final Outcome<Judgement> judgement;
     private final int attempts;
     private final int status;
@@ -39,7 +37,7 @@ public final class JudgeAnswer {
      * undecided; it is never counted against the service.
      */
     public static JudgeAnswer of(Outcome<Judgement> judgement) {
-        return new JudgeAnswer(Objects.requireNonNull(judgement, "judgement"), 1, NO_STATUS);
+        return new JudgeAnswer(Objects.requireNonNull(judgement, "judgement"), 1, JudgeFinding.NO_STATUS);
     }
 
     /** The answer of a judge that delivered nothing usable. */
@@ -75,7 +73,7 @@ public final class JudgeAnswer {
 
     /** The HTTP status of the last failed attempt, where there was one. */
     public OptionalInt status() {
-        return status == NO_STATUS ? OptionalInt.empty() : OptionalInt.of(status);
+        return status == JudgeFinding.NO_STATUS ? OptionalInt.empty() : OptionalInt.of(status);
     }
 
     @Override
@@ -94,6 +92,6 @@ public final class JudgeAnswer {
     @Override
     public String toString() {
         return "JudgeAnswer[" + judgement + ", attempts=" + attempts
-                + (status == NO_STATUS ? "" : ", status=" + status) + "]";
+                + (status == JudgeFinding.NO_STATUS ? "" : ", status=" + status) + "]";
     }
 }

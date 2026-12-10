@@ -5,10 +5,14 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.mavai.punit.api.TestIntent;
+import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.FailureCount;
+import org.mavai.punit.api.spec.PostconditionStandings;
+import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.ExpirationStatus;
 import org.mavai.punit.verdict.TerminationReason;
@@ -45,13 +49,13 @@ public record ProbabilisticTestVerdict(
         String verdictReason,
         Map<String, FailureCount> postconditionFailures,
         Optional<PerCriterionStructure> perCriterion,
-        Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings,
+        Optional<PostconditionStandings> postconditionStandings,
         TestDecision decision
 ) {
 
     public ProbabilisticTestVerdict {
         decision = decision != null ? decision : TestDecision.NONE;
-        java.util.Objects.requireNonNull(punitVerdict, "punitVerdict");
+        Objects.requireNonNull(punitVerdict, "punitVerdict");
         boolean stopped = termination != null
                 && termination.reason() == TerminationReason.JUDGE_DEFECT;
         if (punitVerdict.isEmpty() != stopped) {
@@ -114,7 +118,7 @@ public record ProbabilisticTestVerdict(
             String verdictReason,
             Map<String, FailureCount> postconditionFailures,
             Optional<PerCriterionStructure> perCriterion,
-            Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings) {
+            Optional<PostconditionStandings> postconditionStandings) {
         this(correlationId, timestamp, identity, execution, functional, latency,
                 statistics, covariates, cost, pacing, provenance, termination,
                 environmentMetadata, junitPassed, punitVerdict, verdictReason,
@@ -330,8 +334,8 @@ public record ProbabilisticTestVerdict(
             long maxMs,
             List<String> caveats,
             String basis,
-            Optional<org.mavai.punit.api.spec.Verdict> verdict,
-            Optional<org.mavai.punit.api.spec.EnforcementMode> mode,
+            Optional<Verdict> verdict,
+            Optional<EnforcementMode> mode,
             List<LatencyEvaluation> evaluations
     ) {
         public LatencyDimension {

@@ -3,6 +3,7 @@ package org.mavai.punit.lm;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -289,7 +290,7 @@ final class LanguageModelJudge implements Judge, ConfiguredJudge {
                 template == null ? JudgeMaterial.REQUEST_LAYOUT_VERSION : null);
         content.put(JudgeRequestTemplate.KEY, template == null ? null : template.text());
         // An unstated key with no default is absent, never null.
-        content.values().removeIf(java.util.Objects::isNull);
+        content.values().removeIf(Objects::isNull);
         return content;
     }
 }

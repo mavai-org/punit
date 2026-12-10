@@ -1,6 +1,7 @@
 package org.mavai.punit.api.spec;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -162,7 +163,7 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                     key.inputIndex(), key.check(), tally.optional,
                     tally.passed, tally.failed, tally.skipped,
                     tally.cannotJudge, tally.undelivered)));
-            rows.sort(java.util.Comparator
+            rows.sort(Comparator
                     .comparingInt(Row::inputIndex)
                     .thenComparing(Row::check));
             standings.add(new CriterionStandings(

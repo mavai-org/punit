@@ -155,7 +155,7 @@ final class CriteriaCompiler {
             // the sample's input — so an optional mark counts individually
             // against the criterion's budget, exactly as a global check.
             // A check passes neutrally on the inputs it does not apply to.
-            java.util.List<org.mavai.punit.decl.internal.model.InputDeclaration> inputs =
+            List<InputDeclaration> inputs =
                     declaration.inputs();
             for (int index = 0; index < inputs.size(); index++) {
                 Object inputValue = inputs.get(index).value();

@@ -1,5 +1,7 @@
 package org.mavai.punit.api.spec;
 
+import java.util.Optional;
+
 import org.mavai.outcome.Outcome;
 
 /**
@@ -89,13 +91,13 @@ public enum DeliveryCause {
      *
      * @return the cause, or empty for a token outside the vocabulary
      */
-    public static java.util.Optional<DeliveryCause> ofToken(String token) {
+    public static Optional<DeliveryCause> ofToken(String token) {
         for (DeliveryCause cause : values()) {
             if (cause.token.equals(token)) {
-                return java.util.Optional.of(cause);
+                return Optional.of(cause);
             }
         }
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     /**

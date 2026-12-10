@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.criterion.CriterionSampleOutcome;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
 
 /**
@@ -111,7 +112,7 @@ public record ServiceContractOutcome<I, O>(
      */
     public boolean undecided() {
         return value().isOk() && criterionSampleResults.stream().anyMatch(
-                c -> c.outcome() == org.mavai.punit.api.criterion.CriterionSampleOutcome.UNDECIDED);
+                c -> c.outcome() == CriterionSampleOutcome.UNDECIDED);
     }
 
     public Outcome<O> value() {
@@ -126,8 +127,8 @@ public record ServiceContractOutcome<I, O>(
         // remains the fallback for outcomes constructed without
         // per-criterion detail (the back-compat constructor).
         if (!criterionSampleResults.isEmpty()) {
-            for (org.mavai.punit.api.criterion.CriterionSampleResult c : criterionSampleResults) {
-                if (c.outcome() == org.mavai.punit.api.criterion.CriterionSampleOutcome.FAIL) {
+            for (CriterionSampleResult c : criterionSampleResults) {
+                if (c.outcome() == CriterionSampleOutcome.FAIL) {
                     if (c.reason().isPresent()) {
                         return Outcome.fail(c.reason().get().failure());
                     }

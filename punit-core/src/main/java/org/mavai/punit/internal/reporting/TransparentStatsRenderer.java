@@ -1,5 +1,6 @@
 package org.mavai.punit.internal.reporting;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -121,7 +122,7 @@ public final class TransparentStatsRenderer {
      */
     /** Each criterion's judges: fingerprint, counts and what calls for investigation. */
     private static void renderJudges(StringBuilder sb, ProbabilisticTestResult result) {
-        List<String> lines = new java.util.ArrayList<>();
+        List<String> lines = new ArrayList<>();
         for (var row : result.perCriterionEvaluation().perCriterionVerdicts()) {
             lines.addAll(JudgeTextRenderer.render(
                     row.criterionId(), result.judging().judges(row.criterionId())));

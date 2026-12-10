@@ -1,6 +1,7 @@
 package org.mavai.punit.internal.reporting;
 
 import java.io.PrintStream;
+import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.verdict.TerminationReason;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict.*;
@@ -44,7 +45,7 @@ public final class ConsoleVerdictSink implements VerdictSink {
         String title = verdict.stoppedOnJudgeDefect()
                 ? "NO VERDICT: " + verdict.verdictReason()
                 : "VERDICT: " + (passed ? "PASS" : "FAIL")
-                        + (exec.intent() == org.mavai.punit.api.TestIntent.SMOKE ? " (SMOKE)" : "");
+                        + (exec.intent() == TestIntent.SMOKE ? " (SMOKE)" : "");
         String testName = verdict.identity().className() + "." + verdict.identity().methodName();
 
         StringBuilder sb = new StringBuilder();
@@ -112,14 +113,8 @@ public final class ConsoleVerdictSink implements VerdictSink {
                     sb.append(line).append('\n');
                 }
                 if (row.decidedByJudgeFailures()) {
-                    sb.append("criterion '").append(row.criterionId())
-                            .append("' is INCONCLUSIVE: the trials its judge left undecided ")
-                            .append("decide it (").append(row.judges().stream()
-                                    .filter(judge -> judge.undecided() > 0)
-                                    .map(judge -> "judge '" + judge.judge() + "', "
-                                            + judge.undecided() + " undecided")
-                                    .collect(java.util.stream.Collectors.joining("; ")))
-                            .append(")\n");
+                    sb.append(JudgeTextRenderer.decidedByUndecided(row.criterionId(), row.judges()))
+                            .append('\n');
                 }
             }
         });

@@ -8,6 +8,8 @@ import java.util.Optional;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.covariate.CovariateProfile;
+import org.mavai.punit.statistics.ConfigurationError;
 
 /**
  * The result of running a {@link ProbabilisticTest} — the composed
@@ -181,8 +183,8 @@ public record ProbabilisticTestResult(
         return new ProbabilisticTestResult(
                 Verdict.INCONCLUSIVE, factors, List.of(), intent, warnings,
                 CovariateAlignment.compute(
-                        org.mavai.punit.api.covariate.CovariateProfile.empty(),
-                        org.mavai.punit.api.covariate.CovariateProfile.empty()),
+                        CovariateProfile.empty(),
+                        CovariateProfile.empty()),
                 contractRef, Map.of(), engineSummary, PerCriterionEvaluation.empty(),
                 Optional.empty(), Optional.empty(), refusals);
     }
@@ -193,8 +195,8 @@ public record ProbabilisticTestResult(
     }
 
     /** The configuration errors, once each, in the fixed reporting order. */
-    public List<org.mavai.punit.statistics.ConfigurationError> configurationErrors() {
-        return org.mavai.punit.statistics.ConfigurationError.ordered(
+    public List<ConfigurationError> configurationErrors() {
+        return ConfigurationError.ordered(
                 refusals.stream().map(ConfigurationRefusal::code).toList());
     }
 

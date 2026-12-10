@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -402,7 +403,7 @@ public final class BaselineReader {
         Object v = require(map, key);
         // SnakeYAML's SafeConstructor recognises ISO-8601 timestamps and decodes
         // them as java.util.Date; accept either that or a String.
-        if (v instanceof java.util.Date d) {
+        if (v instanceof Date d) {
             return d.toInstant();
         }
         if (v instanceof String s) {

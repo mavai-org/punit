@@ -18,6 +18,20 @@ public final class JudgeTextRenderer {
 
     private JudgeTextRenderer() { }
 
+    /**
+     * The line saying that the trials a criterion's judges left
+     * undecided decide it, naming each judge that left any.
+     */
+    public static String decidedByUndecided(String criterionId, List<JudgeActivity> judges) {
+        return "criterion '" + criterionId + "' is INCONCLUSIVE: the trials its judge left "
+                + "undecided decide it (" + judges.stream()
+                        .filter(judge -> judge.undecided() > 0)
+                        .map(judge -> "judge '" + judge.judge() + "', "
+                                + judge.undecided() + " undecided")
+                        .collect(Collectors.joining("; "))
+                + ")";
+    }
+
     /** The judges of one criterion as indent-ready lines; empty when it names none. */
     public static List<String> render(String criterionId, List<JudgeActivity> judges) {
         List<String> lines = new ArrayList<>();

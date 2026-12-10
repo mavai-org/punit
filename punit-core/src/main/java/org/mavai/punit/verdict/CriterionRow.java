@@ -1,6 +1,13 @@
 package org.mavai.punit.verdict;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
+
+import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.Verdict;
+import org.mavai.punit.statistics.DecisionRule;
 
 /**
  * One per-criterion row inside a {@link PerCriterionStructure}:
@@ -59,46 +66,46 @@ import java.util.Objects;
 // mavai-ref: JVI-8E4WNW5 — do not remove (resolves in mavai-orchestrator)
 public record CriterionRow(
         String criterionId,
-        org.mavai.punit.api.spec.Verdict verdict,
+        Verdict verdict,
         int pass,
         int fail,
         int inconclusive,
         double observedRate,
         double threshold,
-        java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule,
-        java.util.OptionalInt requiredPass,
+        Optional<DecisionRule> decisionRule,
+        OptionalInt requiredPass,
         CriterionMode mode,
         int undecided,
         boolean decidedByJudgeFailures,
-        java.util.List<org.mavai.punit.api.spec.JudgeActivity> judges) {
+        List<JudgeActivity> judges) {
 
     /** A row of a criterion that names no judge. */
     public CriterionRow(
             String criterionId,
-            org.mavai.punit.api.spec.Verdict verdict,
+            Verdict verdict,
             int pass,
             int fail,
             int inconclusive,
             double observedRate,
             double threshold,
-            java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule,
-            java.util.OptionalInt requiredPass,
+            Optional<DecisionRule> decisionRule,
+            OptionalInt requiredPass,
             CriterionMode mode) {
         this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
-                decisionRule, requiredPass, mode, 0, false, java.util.List.of());
+                decisionRule, requiredPass, mode, 0, false, List.of());
     }
 
     /** An inferential row. */
     public CriterionRow(
             String criterionId,
-            org.mavai.punit.api.spec.Verdict verdict,
+            Verdict verdict,
             int pass,
             int fail,
             int inconclusive,
             double observedRate,
             double threshold,
-            java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule,
-            java.util.OptionalInt requiredPass) {
+            Optional<DecisionRule> decisionRule,
+            OptionalInt requiredPass) {
         this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
                 decisionRule, requiredPass, CriterionMode.INFERENTIAL);
     }
@@ -106,28 +113,28 @@ public record CriterionRow(
     /** A row with its deciding rule but no stated passing count. */
     public CriterionRow(
             String criterionId,
-            org.mavai.punit.api.spec.Verdict verdict,
+            Verdict verdict,
             int pass,
             int fail,
             int inconclusive,
             double observedRate,
             double threshold,
-            java.util.Optional<org.mavai.punit.statistics.DecisionRule> decisionRule) {
+            Optional<DecisionRule> decisionRule) {
         this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
-                decisionRule, java.util.OptionalInt.empty());
+                decisionRule, OptionalInt.empty());
     }
 
     /** An inferential row no rule decided (a gate that fired first). */
     public CriterionRow(
             String criterionId,
-            org.mavai.punit.api.spec.Verdict verdict,
+            Verdict verdict,
             int pass,
             int fail,
             int inconclusive,
             double observedRate,
             double threshold) {
         this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
-                java.util.Optional.empty(), java.util.OptionalInt.empty());
+                Optional.empty(), OptionalInt.empty());
     }
 
     public CriterionRow {
@@ -154,11 +161,11 @@ public record CriterionRow(
                             + ", inconclusive=" + inconclusive
                             + ", undecided=" + undecided);
         }
-        if (decidedByJudgeFailures && verdict != org.mavai.punit.api.spec.Verdict.INCONCLUSIVE) {
+        if (decidedByJudgeFailures && verdict != Verdict.INCONCLUSIVE) {
             throw new IllegalArgumentException(
                     "only an INCONCLUSIVE row is decided by judge failures; got " + verdict);
         }
-        judges = java.util.List.copyOf(Objects.requireNonNull(judges, "judges"));
+        judges = List.copyOf(Objects.requireNonNull(judges, "judges"));
     }
 
     /**
@@ -173,7 +180,7 @@ public record CriterionRow(
      */
     public CriterionRow judged(
             int undecided, boolean decidedByJudgeFailures,
-            java.util.List<org.mavai.punit.api.spec.JudgeActivity> judges) {
+            List<JudgeActivity> judges) {
         return new CriterionRow(criterionId, verdict, pass, fail, inconclusive, observedRate,
                 threshold, decisionRule, requiredPass, mode, undecided, decidedByJudgeFailures,
                 judges);
@@ -185,13 +192,13 @@ public record CriterionRow(
      */
     public static CriterionRow observational(
             String criterionId,
-            org.mavai.punit.api.spec.Verdict verdict,
+            Verdict verdict,
             int pass,
             int fail,
             int inconclusive) {
         return new CriterionRow(criterionId, verdict, pass, fail, inconclusive,
-                Double.NaN, Double.NaN, java.util.Optional.empty(),
-                java.util.OptionalInt.empty(), CriterionMode.OBSERVATIONAL);
+                Double.NaN, Double.NaN, Optional.empty(),
+                OptionalInt.empty(), CriterionMode.OBSERVATIONAL);
     }
 
     /** Whether the criterion estimates its rate and was decided by a rule. */

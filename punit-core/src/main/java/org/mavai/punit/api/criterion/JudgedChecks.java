@@ -18,7 +18,6 @@ final class JudgedChecks {
 
     static <T> Postcondition.Judged<T> withoutRubric(Judge judge, Function<T, String> response) {
         Objects.requireNonNull(judge, "judge");
-        Objects.requireNonNull(response, "response");
         if (judge.rubricUse() == RubricUse.REQUIRED) {
             throw new IllegalArgumentException(
                     "Judge '" + judge.name() + "' compares the response with a rubric, and "
@@ -30,7 +29,6 @@ final class JudgedChecks {
     static <T> Postcondition.Judged<T> withRubric(
             Judge judge, Function<T, String> response, RubricSource rubric) {
         Objects.requireNonNull(judge, "judge");
-        Objects.requireNonNull(response, "response");
         Objects.requireNonNull(rubric, "rubric");
         if (judge.rubricUse() == RubricUse.REQUIRED && !rubric.givesRubrics()) {
             throw new IllegalArgumentException(

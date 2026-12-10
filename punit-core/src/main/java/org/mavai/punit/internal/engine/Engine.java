@@ -10,10 +10,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
+import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.judge.JudgeDefectException;
+import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.spec.BaselineProvider;
 import org.mavai.punit.api.spec.Configuration;
 import org.mavai.punit.api.spec.CriterionSampleCounts;
@@ -32,6 +35,10 @@ import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.Trial;
 import org.mavai.punit.api.spec.Spec;
 import org.mavai.punit.api.spec.TypedSpec;
+import org.mavai.punit.internal.engine.baseline.SampleSizeResolver;
+import org.mavai.punit.statistics.ComplianceRule;
+import org.mavai.punit.statistics.DecisionRule;
+import org.mavai.punit.statistics.Methodology;
 
 /**
  * The one engine, shared by every spec flavour.
@@ -108,10 +115,10 @@ public final class Engine {
             // and uplifts the configuration's declared count to the
             // maximum. The author's .samples(N) is a floor; the
             // contract's commitment is the source of truth.
-            org.mavai.punit.internal.engine.baseline.SampleSizeResolver.Resolution resolution =
-                    org.mavai.punit.internal.engine.baseline.SampleSizeResolver.resolve(
+            SampleSizeResolver.Resolution resolution =
+                    SampleSizeResolver.resolve(
                             uc,
-                            org.mavai.punit.api.FactorBundle.of(cfg.factors()),
+                            FactorBundle.of(cfg.factors()),
                             baselineProvider,
                             cfg.samples());
             if (resolution.wasUplifted()) {
@@ -256,14 +263,14 @@ public final class Engine {
             // explore / optimize / empirical / opt-out paths).
             if (earlyTermination.isPresent()) {
                 EarlyTerminationContext ctx = earlyTermination.get();
-                org.mavai.punit.statistics.DecisionRule rule =
-                        org.mavai.punit.statistics.DecisionRule.compliance(
-                                ctx.intent() == org.mavai.punit.api.TestIntent.SMOKE);
+                DecisionRule rule =
+                        DecisionRule.compliance(
+                                ctx.intent() == TestIntent.SMOKE);
                 this.requiredSuccesses = ctx.minPassRate() <= 0.0
                         ? 0
-                        : org.mavai.punit.statistics.ComplianceRule
+                        : ComplianceRule
                                 .requiredPass(rule, ctx.minPassRate(), plannedSamples,
-                                        org.mavai.punit.statistics.Methodology
+                                        Methodology
                                                 .alphaFromConfidence(ctx.confidence()))
                                 .orElse(plannedSamples + 1);
             } else {
@@ -322,7 +329,7 @@ public final class Engine {
             criterionCounts.computeIfAbsent(criterion, k -> new MutableCriterionCounts())
                     .undecided++;
             stop = new JudgeStop(defect.judge(), criterion, index, cycleIndexFor(index),
-                    defect.getMessage(), defect.status().orElse(org.mavai.punit.api.judge.JudgeFinding.NO_STATUS));
+                    defect.getMessage(), defect.status().orElse(JudgeFinding.NO_STATUS));
         }
 
         /** The judge's defect that stopped the run, when one did. */
@@ -443,7 +450,7 @@ public final class Engine {
             // outcome was constructed without per-criterion detail (test
             // fixtures using the back-compat constructor).
             if (stamped.criterionSampleResults().isEmpty()
-                    && stamped.value() instanceof org.mavai.outcome.Outcome.Fail<OT>) {
+                    && stamped.value() instanceof Outcome.Fail<OT>) {
                 recordApplyFailure();
                 return;
             }

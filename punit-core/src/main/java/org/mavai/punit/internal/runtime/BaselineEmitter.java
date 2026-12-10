@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,11 +16,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 
+import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.InputSupplier;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.covariate.Covariate;
+import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.api.spec.BaselineStatistics;
@@ -29,6 +32,7 @@ import org.mavai.punit.api.spec.Experiment;
 import org.mavai.punit.api.spec.LatencyStatistics;
 import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
+import org.mavai.punit.api.spec.PostconditionStandings;
 import org.mavai.punit.api.spec.SampleSummary;
 import org.mavai.punit.api.spec.Spec;
 import org.mavai.punit.api.spec.TypedSpec;
@@ -226,7 +230,7 @@ public final class BaselineEmitter {
                 latencyIndicator,
                 expiresInDays,
                 judgeNormativeCriteria(serviceContract, summary),
-                java.util.Optional.of(org.mavai.punit.api.spec.PostconditionStandings.from(
+                Optional.of(PostconditionStandings.from(
                         summary, serviceContract.effectiveCriteria())));
     }
 
@@ -251,7 +255,7 @@ public final class BaselineEmitter {
         Map<String, CriterionSampleCounts> countsByCriterionId =
                 countsByCriterionId(summary);
         List<NormativeJudgement> judgements = new ArrayList<>();
-        for (org.mavai.punit.api.criterion.Criterion<OT> criterion
+        for (Criterion<OT> criterion
                 : serviceContract.effectiveCriteria()) {
             judgeCriterion(criterion, countsByCriterionId)
                     .ifPresent(judgements::add);
@@ -276,7 +280,7 @@ public final class BaselineEmitter {
      * rejects empty runs before composition.
      */
     private static <OT> Optional<NormativeJudgement> judgeCriterion(
-            org.mavai.punit.api.criterion.Criterion<OT> criterion,
+            Criterion<OT> criterion,
             Map<String, CriterionSampleCounts> countsByCriterionId) {
         CriterionPosture posture = criterion.posture();
         if (posture.kind() != CriterionPosture.Kind.STATISTICAL_CONTRACTUAL
@@ -365,10 +369,10 @@ public final class BaselineEmitter {
      */
     private static long[] sortedPassingLatenciesMs(SampleSummary<?> summary) {
         long[] arr = summary.trials().stream()
-                .filter(t -> t.outcome().value() instanceof org.mavai.outcome.Outcome.Ok)
+                .filter(t -> t.outcome().value() instanceof Outcome.Ok)
                 .mapToLong(t -> t.duration().toMillis())
                 .toArray();
-        java.util.Arrays.sort(arr);
+        Arrays.sort(arr);
         return arr;
     }
 }

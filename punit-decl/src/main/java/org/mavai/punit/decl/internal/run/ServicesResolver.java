@@ -6,15 +6,22 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.TreeMap;
 import org.mavai.punit.decl.ContractConfigurationException;
+import org.mavai.punit.decl.internal.model.InputDeclaration;
+import org.mavai.punit.decl.internal.model.OptimizationDeclaration;
 import org.mavai.punit.decl.internal.model.ServiceEntry;
 import org.mavai.punit.decl.internal.model.ServicesDeclaration;
+import org.mavai.punit.decl.internal.parser.Roots;
 import org.mavai.punit.decl.internal.parser.ServicesParser;
+import org.mavai.punit.decl.spi.ConfiguredJudge;
 import org.mavai.punit.decl.spi.ConfiguredService;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.ServiceType;
 
 /**
@@ -95,12 +102,12 @@ final class ServicesResolver {
      * not a judge. Settled before any sample.
      */
     void requireExchangesFit(String serviceName,
-            java.util.List<org.mavai.punit.decl.internal.model.InputDeclaration> inputs) {
-        boolean judge = lookup(serviceName) instanceof org.mavai.punit.decl.spi.ConfiguredJudge;
+            List<InputDeclaration> inputs) {
+        boolean judge = lookup(serviceName) instanceof ConfiguredJudge;
         int index = 0;
-        for (org.mavai.punit.decl.internal.model.InputDeclaration input : inputs) {
+        for (InputDeclaration input : inputs) {
             index++;
-            boolean named = input.value() instanceof org.mavai.punit.decl.spi.JudgedExchange;
+            boolean named = input.value() instanceof JudgedExchange;
             if (judge && !named) {
                 throw new ContractConfigurationException("service '" + serviceName
                         + "' is a judge: input " + index + " must name what the judge is "
@@ -130,9 +137,9 @@ final class ServicesResolver {
      * records: the baseline first, then each delta entry merged over
      * it — {baseline} ∪ explorations, one point per population.
      */
-    java.util.List<Map<String, Object>> explorationGrid(String serviceName) {
+    List<Map<String, Object>> explorationGrid(String serviceName) {
         ServiceEntry entry = entries.get(serviceName);
-        java.util.List<Map<String, Object>> grid = new java.util.ArrayList<>();
+        List<Map<String, Object>> grid = new ArrayList<>();
         grid.add(new LinkedHashMap<>(entry.configuration()));
         for (Map<String, Object> deltas : entry.explorations()) {
             Map<String, Object> merged = new LinkedHashMap<>(entry.configuration());
@@ -148,7 +155,7 @@ final class ServicesResolver {
     }
 
     /** The definition's declared optimizations. */
-    java.util.List<org.mavai.punit.decl.internal.model.OptimizationDeclaration> optimizations(
+    List<OptimizationDeclaration> optimizations(
             String serviceName) {
         return entries.get(serviceName).optimizations();
     }
@@ -173,7 +180,7 @@ final class ServicesResolver {
     }
 
     private void configure(ServiceEntry entry,
-            org.mavai.punit.decl.internal.parser.Roots roots, Path baseDir) {
+            Roots roots, Path baseDir) {
         ServiceType type = types.get(entry.type());
         if (type == null) {
             throw new ContractConfigurationException(
@@ -200,14 +207,14 @@ final class ServicesResolver {
      * exploration deltas alike.
      */
     private static ServiceEntry withResolvedFileValues(ServiceEntry entry, ServiceType type,
-            org.mavai.punit.decl.internal.parser.Roots roots, Path baseDir) {
-        java.util.List<String> keys = type.fileValueKeys();
+            Roots roots, Path baseDir) {
+        List<String> keys = type.fileValueKeys();
         if (keys.isEmpty()) {
             return entry;
         }
         Map<String, Object> configuration = resolvedFileValues(
                 entry.name(), entry.configuration(), keys, "configuration", roots, baseDir);
-        java.util.List<Map<String, Object>> explorations = new java.util.ArrayList<>();
+        List<Map<String, Object>> explorations = new ArrayList<>();
         int index = 0;
         for (Map<String, Object> deltas : entry.explorations()) {
             index++;
@@ -219,8 +226,8 @@ final class ServicesResolver {
     }
 
     private static Map<String, Object> resolvedFileValues(String name,
-            Map<String, Object> mapping, java.util.List<String> keys, String where,
-            org.mavai.punit.decl.internal.parser.Roots roots, Path baseDir) {
+            Map<String, Object> mapping, List<String> keys, String where,
+            Roots roots, Path baseDir) {
         Map<String, Object> resolved = new LinkedHashMap<>(mapping);
         for (String key : keys) {
             Object value = resolved.get(key);
@@ -279,7 +286,7 @@ final class ServicesResolver {
         Map<String, String> baseline = type.explorePoint(entry.name(), entry.configuration())
                 .service().configurationCovariates();
         int index = 0;
-        for (org.mavai.punit.decl.internal.model.OptimizationDeclaration optimization
+        for (OptimizationDeclaration optimization
                 : entry.optimizations()) {
             index++;
             if (optimization.initial().isEmpty()) {

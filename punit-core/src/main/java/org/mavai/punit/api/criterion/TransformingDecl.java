@@ -238,7 +238,6 @@ public final class TransformingDecl<O, T> implements Decl<O> {
      * a trial that has already failed this criterion.
      */
     public TransformingDecl<O, T> judgedBy(Judge judge) {
-        Objects.requireNonNull(judge, "judge");
         return judgedBy(judge, JudgedChecks.wholeValue(judge));
     }
 
@@ -259,7 +258,6 @@ public final class TransformingDecl<O, T> implements Decl<O> {
      * The source is made by the contract's {@code rubric} method.
      */
     public TransformingDecl<O, T> judgedBy(Judge judge, RubricSource rubric) {
-        Objects.requireNonNull(judge, "judge");
         return judgedBy(judge, JudgedChecks.wholeValue(judge), rubric);
     }
 

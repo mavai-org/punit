@@ -1,5 +1,6 @@
 package org.mavai.punit.decl.internal.run;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.mavai.punit.decl.ContractConfigurationException;
@@ -52,7 +53,7 @@ final class JudgeResolver {
 
     /** The judges the contract uses, by name, in the order first named. */
     Map<String, ConfiguredJudge> used() {
-        return java.util.Collections.unmodifiableMap(used);
+        return Collections.unmodifiableMap(used);
     }
 
     /**

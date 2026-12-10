@@ -2,8 +2,11 @@ package org.mavai.punit.verdict;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,8 +18,11 @@ import org.mavai.punit.api.spec.EvaluatedCriterion;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.InconclusiveReasons;
 import org.mavai.punit.api.spec.PercentileLatency;
+import org.mavai.punit.api.spec.PostconditionStandings;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.api.ServiceContractAttributes;
+import org.mavai.punit.api.spec.VerdictComposition;
+import org.mavai.punit.statistics.Methodology;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.internal.engine.budget.SharedBudgetMonitor;
 import org.mavai.punit.api.PacingConfiguration;
@@ -128,7 +134,7 @@ public class ProbabilisticTestVerdictBuilder {
     // run; empty for apply-level-failure paths.
     private String stoppedJudge;
     private Optional<PerCriterionStructure> perCriterion = Optional.empty();
-    private Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings =
+    private Optional<PostconditionStandings> postconditionStandings =
             Optional.empty();
 
     // ── The decision behind the verdict ───────────────────────────────────
@@ -309,7 +315,7 @@ public class ProbabilisticTestVerdictBuilder {
      * @param detail what stopped the run, naming the judge
      */
     public ProbabilisticTestVerdictBuilder judgeDefect(String judge, String detail) {
-        this.stoppedJudge = java.util.Objects.requireNonNull(judge, "judge");
+        this.stoppedJudge = Objects.requireNonNull(judge, "judge");
         return termination(TerminationReason.JUDGE_DEFECT, detail);
     }
 
@@ -327,7 +333,7 @@ public class ProbabilisticTestVerdictBuilder {
      * the verdict consistent with the statistical analysis.
      */
     public ProbabilisticTestVerdictBuilder criterionVerdict(Verdict verdict) {
-        this.criterionVerdict = java.util.Objects.requireNonNull(verdict, "verdict");
+        this.criterionVerdict = Objects.requireNonNull(verdict, "verdict");
         return this;
     }
 
@@ -362,8 +368,8 @@ public class ProbabilisticTestVerdictBuilder {
     public ProbabilisticTestVerdictBuilder postconditionFailures(
             Map<String, FailureCount> postconditionFailures) {
         this.postconditionFailures = postconditionFailures != null
-                ? java.util.Collections.unmodifiableMap(
-                        new java.util.LinkedHashMap<>(postconditionFailures))
+                ? Collections.unmodifiableMap(
+                        new LinkedHashMap<>(postconditionFailures))
                 : Map.of();
         return this;
     }
@@ -381,7 +387,7 @@ public class ProbabilisticTestVerdictBuilder {
      * verdict record.
      */
     public ProbabilisticTestVerdictBuilder postconditionStandings(
-            org.mavai.punit.api.spec.PostconditionStandings standings) {
+            PostconditionStandings standings) {
         this.postconditionStandings = Optional.ofNullable(standings)
                 .filter(s -> !s.isEmpty());
         return this;
@@ -398,7 +404,7 @@ public class ProbabilisticTestVerdictBuilder {
      * criteria and constraints, and the Type-I envelopes.
      */
     public ProbabilisticTestVerdictBuilder decision(TestDecision decision) {
-        this.decision = java.util.Objects.requireNonNull(decision, "decision");
+        this.decision = Objects.requireNonNull(decision, "decision");
         return this;
     }
 
@@ -417,8 +423,8 @@ public class ProbabilisticTestVerdictBuilder {
             Optional<Verdict> latencyVerdict,
             Optional<EnforcementMode> latencyMode,
             List<LatencyEvaluation> evaluations) {
-        this.latencyVerdict = java.util.Objects.requireNonNull(latencyVerdict, "latencyVerdict");
-        this.latencyMode = java.util.Objects.requireNonNull(latencyMode, "latencyMode");
+        this.latencyVerdict = Objects.requireNonNull(latencyVerdict, "latencyVerdict");
+        this.latencyMode = Objects.requireNonNull(latencyMode, "latencyMode");
         this.latencyEvaluations = List.copyOf(evaluations);
         return this;
     }
@@ -467,14 +473,14 @@ public class ProbabilisticTestVerdictBuilder {
             baselineRate = baseline.baselineRate();
         }
         Map<String, String> environment =
-                new java.util.LinkedHashMap<>(environmentMetadata);
+                new LinkedHashMap<>(environmentMetadata);
         environment.putAll(SizingDisclosure.entries(
                 hasInferentialCriterion(),
                 thresholdOrigin, declaredToleratedRate, declaredMde, declaredPower,
                 plannedSamples, samplesExecuted, minPassRate,
                 resolvedConfidence, baselineSamples, baselineRate,
                 elapsedMs, methodTokensConsumed));
-        return java.util.Collections.unmodifiableMap(environment);
+        return Collections.unmodifiableMap(environment);
     }
 
     /**
@@ -619,7 +625,7 @@ public class ProbabilisticTestVerdictBuilder {
         String originName = thresholdOrigin != null ? thresholdOrigin.name() : null;
         boolean isSmoke = intent == TestIntent.SMOKE;
 
-        double alpha = org.mavai.punit.statistics.Methodology.alphaFromConfidence(resolvedConfidence);
+        double alpha = Methodology.alphaFromConfidence(resolvedConfidence);
         if (!isSmoke && ComplianceEvidenceEvaluator.hasComplianceContext(originName, contractRef)) {
             if (ComplianceEvidenceEvaluator.isUndersized(samplesExecuted, minPassRate, alpha)) {
                 caveats.add(ComplianceEvidenceEvaluator.SIZING_NOTE);
@@ -747,7 +753,7 @@ public class ProbabilisticTestVerdictBuilder {
      * though that dimension had bound the verdict.
      */
     private String advisoryNote() {
-        List<String> advisory = new java.util.ArrayList<>(2);
+        List<String> advisory = new ArrayList<>(2);
         if (advisory(AssertionEnforcement.Dimension.FUNCTIONAL)) {
             advisory.add("functional");
         }
@@ -805,7 +811,7 @@ public class ProbabilisticTestVerdictBuilder {
             return Optional.empty();
         }
         return Optional.of("decided by " + decision.triggering().stream()
-                .map(t -> t.kind() == org.mavai.punit.api.spec.VerdictComposition.Trigger.Kind.LATENCY
+                .map(t -> t.kind() == VerdictComposition.Trigger.Kind.LATENCY
                         ? "latency " + t.id()
                         : "criterion '" + t.id() + "'")
                 .collect(java.util.stream.Collectors.joining(", ")));

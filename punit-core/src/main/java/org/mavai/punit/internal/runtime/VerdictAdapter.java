@@ -1,17 +1,23 @@
 package org.mavai.punit.internal.runtime;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.mavai.punit.api.ThresholdOrigin;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.spec.Judging;
+import org.mavai.punit.api.spec.PerCriterionEvaluation;
+import org.mavai.punit.api.spec.PerCriterionVerdict;
 import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.EngineRunSummary;
@@ -23,7 +29,9 @@ import org.mavai.punit.api.spec.PercentileLatency;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.api.spec.VerdictComposition;
 import org.mavai.punit.statistics.DecisionRule;
+import org.mavai.punit.verdict.CriterionRow;
 import org.mavai.punit.verdict.LatencyEvaluation;
+import org.mavai.punit.verdict.PerCriterionStructure;
 import org.mavai.punit.verdict.RegressionDisclosure;
 import org.mavai.punit.verdict.TestDecision;
 import org.mavai.punit.verdict.PUnitVerdict;
@@ -146,7 +154,7 @@ public final class VerdictAdapter {
         // the persistence-layer PerCriterionStructure. Empty
         // evaluations leave the field absent.
         Map<String, Map<?, ?>> decisions = decisionsByCriterion(result.criterionResults());
-        org.mavai.punit.verdict.PerCriterionStructure perCriterion = translatePerCriterion(
+        PerCriterionStructure perCriterion = translatePerCriterion(
                 result.perCriterionEvaluation(), decisions,
                 result.composition().flatMap(VerdictComposition::functionalMode)
                         .orElse(EnforcementMode.ENFORCED),
@@ -205,9 +213,9 @@ public final class VerdictAdapter {
         // The resolved baseline's size and rate, published on the empirical
         // criterion's derivation detail — the sizing-transparency
         // disclosures compare the run's size against them.
-        java.util.Optional<Double> baselineSamples =
+        Optional<Double> baselineSamples =
                 scanDoubleDetail(result.criterionResults(), "baselineSampleCount");
-        java.util.Optional<Double> baselineRate =
+        Optional<Double> baselineRate =
                 scanDoubleDetail(result.criterionResults(), "baselineRate");
         if (baselineSamples.isPresent() && baselineRate.isPresent()) {
             b.sizingBaseline((int) Math.round(baselineSamples.get()), baselineRate.get());
@@ -304,39 +312,39 @@ public final class VerdictAdapter {
         run.contractRef().ifPresent(ref -> b.provenance(null, ref, null));
         b.judgeDefect(run.stop().judge(), run.stop().detail());
         // No criterion was decided: each row carries its counts so far.
-        List<org.mavai.punit.api.spec.PerCriterionVerdict> rows = run.counts().stream()
-                .map(c -> new org.mavai.punit.api.spec.PerCriterionVerdict(
+        List<PerCriterionVerdict> rows = run.counts().stream()
+                .map(c -> new PerCriterionVerdict(
                         c.criterionId(), Verdict.INCONCLUSIVE, c, Double.NaN, Double.NaN))
                 .toList();
         b.perCriterion(translatePerCriterion(
-                new org.mavai.punit.api.spec.PerCriterionEvaluation(rows, Verdict.INCONCLUSIVE),
+                new PerCriterionEvaluation(rows, Verdict.INCONCLUSIVE),
                 decisionsByCriterion(run.criterionResults()),
                 EnforcementMode.ENFORCED, run.judging()));
         b.postconditionStandings(run.standings());
         return b.build();
     }
 
-    private static org.mavai.punit.verdict.PerCriterionStructure translatePerCriterion(
-            org.mavai.punit.api.spec.PerCriterionEvaluation evaluation,
+    private static PerCriterionStructure translatePerCriterion(
+            PerCriterionEvaluation evaluation,
             Map<String, Map<?, ?>> decisions,
             EnforcementMode mode,
-            org.mavai.punit.api.spec.Judging judging) {
+            Judging judging) {
         if (evaluation.perCriterionVerdicts().isEmpty()) {
             return null;
         }
-        List<org.mavai.punit.verdict.CriterionRow> rows = new java.util.ArrayList<>(
+        List<CriterionRow> rows = new ArrayList<>(
                 evaluation.perCriterionVerdicts().size());
         for (var v : evaluation.perCriterionVerdicts()) {
             var counts = v.counts();
             Map<?, ?> decision = decisions.get(v.criterionId());
-            org.mavai.punit.verdict.CriterionRow row = observational(decision)
-                    ? org.mavai.punit.verdict.CriterionRow.observational(
+            CriterionRow row = observational(decision)
+                    ? CriterionRow.observational(
                             v.criterionId(), v.verdict(), counts.pass(), counts.fail(), 0)
                     : inferentialRow(v, decision);
             rows.add(row.judged(counts.undecided(), decidedByJudgeFailures(decision),
                     judging.judges(v.criterionId())));
         }
-        return new org.mavai.punit.verdict.PerCriterionStructure(
+        return new PerCriterionStructure(
                 rows, evaluation.compositeVerdict(), mode);
     }
 
@@ -346,13 +354,13 @@ public final class VerdictAdapter {
      * its threshold and required count only where the two decisions of
      * the criterion were held to the same ones.
      */
-    private static org.mavai.punit.verdict.CriterionRow inferentialRow(
-            org.mavai.punit.api.spec.PerCriterionVerdict v, Map<?, ?> decision) {
+    private static CriterionRow inferentialRow(
+            PerCriterionVerdict v, Map<?, ?> decision) {
         var counts = v.counts();
         boolean undecided = counts.undecided() > 0;
         boolean oneBar = !undecided || decision == null
                 || !Boolean.FALSE.equals(decision.get(PassRate.SAME_BAR_BOTH_WAYS_KEY));
-        return new org.mavai.punit.verdict.CriterionRow(
+        return new CriterionRow(
                 v.criterionId(),
                 v.verdict(),
                 counts.pass(),
@@ -366,7 +374,7 @@ public final class VerdictAdapter {
                 undecided ? Double.NaN : v.observed(),
                 oneBar ? v.threshold() : Double.NaN,
                 ruleOf(decision, "decisionRule"),
-                oneBar ? requiredPassOf(decision) : java.util.OptionalInt.empty());
+                oneBar ? requiredPassOf(decision) : OptionalInt.empty());
     }
 
     /** Whether the criterion's rule gave two results and the undecided trials decide between them. */
@@ -389,11 +397,11 @@ public final class VerdictAdapter {
      * evaluation's own, or 0.0 when none was resolved.
      */
     private static double testThreshold(
-            org.mavai.punit.verdict.PerCriterionStructure perCriterion,
+            PerCriterionStructure perCriterion,
             List<EvaluatedCriterion> evaluated) {
         if (perCriterion != null && perCriterion.hasObservationalCriterion()) {
             return perCriterion.firstInferential()
-                    .map(org.mavai.punit.verdict.CriterionRow::threshold)
+                    .map(CriterionRow::threshold)
                     .filter(t -> !Double.isNaN(t))
                     .orElse(perCriterion.hasInferentialCriterion() ? 0.0 : Double.NaN);
         }
@@ -425,10 +433,10 @@ public final class VerdictAdapter {
      * small for any count to pass (the rule then publishes no
      * {@code kMin}).
      */
-    private static java.util.OptionalInt requiredPassOf(Map<?, ?> detail) {
+    private static OptionalInt requiredPassOf(Map<?, ?> detail) {
         Optional<DecisionRule> rule = ruleOf(detail, "decisionRule");
         if (rule.isEmpty()) {
-            return java.util.OptionalInt.empty();
+            return OptionalInt.empty();
         }
         String key = switch (rule.get()) {
             case REGRESSION_FISHER -> "cutoff";
@@ -439,8 +447,8 @@ public final class VerdictAdapter {
                     LATENCY_SMOKE_COMPLIANCE_EXACT_BINOMIAL -> null;
         };
         return key != null && detail.get(key) instanceof Number n
-                ? java.util.OptionalInt.of(n.intValue())
-                : java.util.OptionalInt.empty();
+                ? OptionalInt.of(n.intValue())
+                : OptionalInt.empty();
     }
 
     private static Optional<DecisionRule> ruleOf(Map<?, ?> detail, String key) {
@@ -458,7 +466,7 @@ public final class VerdictAdapter {
      * is carried by the latency dimension's verdict.
      */
     private static List<LatencyEvaluation> latencyEvaluations(List<EvaluatedCriterion> evaluated) {
-        List<LatencyEvaluation> out = new java.util.ArrayList<>();
+        List<LatencyEvaluation> out = new ArrayList<>();
         for (EvaluatedCriterion ec : evaluated) {
             if (ec.role() != CriterionRole.REQUIRED
                     || !PercentileLatency.NAME.equals(ec.result().criterionName())) {
@@ -516,7 +524,7 @@ public final class VerdictAdapter {
     private static TestDecision testDecision(
             ProbabilisticTestResult result, Map<String, Map<?, ?>> decisions,
             List<LatencyEvaluation> evaluations) {
-        java.util.Set<DecisionRule> rules = new java.util.LinkedHashSet<>();
+        Set<DecisionRule> rules = new LinkedHashSet<>();
         boolean functionalBinds = result.composition()
                 .map(VerdictComposition::functionalEnforced).orElse(true);
         boolean latencyBinds = result.composition()
@@ -553,7 +561,7 @@ public final class VerdictAdapter {
      * its design; empty unless exactly one criterion was so decided.
      */
     private static Optional<RegressionDisclosure> regressionDisclosure(
-            org.mavai.punit.api.spec.PerCriterionEvaluation evaluation,
+            PerCriterionEvaluation evaluation,
             Map<String, Map<?, ?>> decisions) {
         if (evaluation.perCriterionVerdicts().size() != 1) {
             return Optional.empty();
@@ -584,15 +592,15 @@ public final class VerdictAdapter {
 
     // ── Helpers ─────────────────────────────────────────────────────
 
-    private static java.util.Optional<Double> scanDoubleDetail(
+    private static Optional<Double> scanDoubleDetail(
             List<EvaluatedCriterion> evaluated, String key) {
         for (EvaluatedCriterion ec : evaluated) {
             Object v = ec.result().detail().get(key);
             if (v instanceof Number n) {
-                return java.util.Optional.of(n.doubleValue());
+                return Optional.of(n.doubleValue());
             }
         }
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     private static ThresholdOrigin scanThresholdOrigin(List<EvaluatedCriterion> evaluated) {

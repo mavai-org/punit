@@ -1,8 +1,10 @@
 package org.mavai.punit.lm;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.mavai.outcome.Outcome;
@@ -141,7 +143,7 @@ public final class PromptEngineer implements StepperProvider {
             String metaModel = model != null ? model
                     : current.get("model") instanceof String declared ? declared : null;
             ConfiguredLanguageModel meta = invokers.computeIfAbsent(
-                    java.util.Arrays.asList(metaProvider, metaModel),
+                    Arrays.asList(metaProvider, metaModel),
                     identity -> ConfiguredLanguageModel.of("prompt-engineer (meta)",
                             new LanguageModelParameters(systemPrompt, metaProvider, null,
                                     metaModel, temperature, null, null, null, null,
@@ -174,7 +176,7 @@ public final class PromptEngineer implements StepperProvider {
             sections.add("");
             int samples = last.samplesExecuted();
             double rate = samples > 0 ? (double) last.successes() / samples : last.score();
-            sections.add(String.format(java.util.Locale.ROOT,
+            sections.add(String.format(Locale.ROOT,
                     "Pass rate achieved: %.2f (%d of %d samples passed)",
                     rate, last.successes(), samples));
             List<String> breakdown = failureBreakdown(last.failuresByPostcondition());

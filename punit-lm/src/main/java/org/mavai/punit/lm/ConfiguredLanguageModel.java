@@ -25,6 +25,7 @@ import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.spi.ConfiguredService;
 import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.decl.spi.MediaKind;
+import org.mavai.punit.lm.api.LmReply;
 import org.mavai.punit.lm.providers.LmProvider;
 import org.mavai.punit.lm.providers.Media;
 import org.mavai.punit.lm.providers.Providers;
@@ -132,16 +133,16 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
 
     @Override
     public Outcome<String> invoke(Object input) {
-        return exchange(input).map(org.mavai.punit.lm.api.LmReply::text);
+        return exchange(input).map(LmReply::text);
     }
 
     @Override
     public Outcome<String> invoke(Object input, java.util.function.LongConsumer tokenSink) {
-        Outcome<org.mavai.punit.lm.api.LmReply> reply = exchange(input);
-        if (reply instanceof Outcome.Ok<org.mavai.punit.lm.api.LmReply> ok) {
+        Outcome<LmReply> reply = exchange(input);
+        if (reply instanceof Outcome.Ok<LmReply> ok) {
             ok.value().usage().ifPresent(usage -> tokenSink.accept(usage.totalTokens()));
         }
-        return reply.map(org.mavai.punit.lm.api.LmReply::text);
+        return reply.map(LmReply::text);
     }
 
     /**
@@ -149,7 +150,7 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
      * The declarative seam collapses this to text ({@link #invoke});
      * the programmatic api surfaces it whole.
      */
-    public Outcome<org.mavai.punit.lm.api.LmReply> exchange(Object input) {
+    public Outcome<LmReply> exchange(Object input) {
         return exchange(input, new Attempts());
     }
 
@@ -176,7 +177,7 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
     }
 
     /** The full exchange, counted. */
-    Outcome<org.mavai.punit.lm.api.LmReply> exchange(Object input, Attempts attempts) {
+    Outcome<LmReply> exchange(Object input, Attempts attempts) {
         String body = Json.write(provider.body().build(parameters, model, input));
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint))
                 .timeout(deadline)
@@ -240,7 +241,7 @@ public final class ConfiguredLanguageModel implements ConfiguredService {
      * The last attempt's failure in the delivery vocabulary — or, for a
      * rejection, the defect it is.
      */
-    private Outcome<org.mavai.punit.lm.api.LmReply> undelivered(Failure failure, Attempts attempts) {
+    private Outcome<LmReply> undelivered(Failure failure, Attempts attempts) {
         String after = attempts.made() > 1 ? " (after " + attempts.made() + " attempts)" : "";
         Throwable thrown = failure.exception().orElseThrow();
         if (thrown instanceof AnsweredWithError answered) {

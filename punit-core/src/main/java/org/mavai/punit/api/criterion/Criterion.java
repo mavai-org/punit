@@ -1,5 +1,6 @@
 package org.mavai.punit.api.criterion;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.mavai.punit.api.judge.Judge;
@@ -79,8 +80,8 @@ public interface Criterion<O> {
      * is declared — stated (never resolved) into the standings every
      * run surfaces, verbatim as the author spelled it.
      */
-    default java.util.Optional<OptionalSlack> optionalSlack() {
-        return java.util.Optional.empty();
+    default Optional<OptionalSlack> optionalSlack() {
+        return Optional.empty();
     }
 
     /**
@@ -126,8 +127,8 @@ public interface Criterion<O> {
      * The judges this criterion asks, in the order declared. Empty for
      * a criterion with no judged check, which is the default.
      */
-    default java.util.List<Judge> judges() {
-        return java.util.List.of();
+    default List<Judge> judges() {
+        return List.of();
     }
 
     /**

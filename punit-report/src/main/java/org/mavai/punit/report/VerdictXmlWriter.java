@@ -1,6 +1,7 @@
 package org.mavai.punit.report;
 
 import java.io.OutputStream;
+import java.util.Locale;
 import java.util.Map;
 
 import javax.xml.stream.XMLOutputFactory;
@@ -11,11 +12,16 @@ import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.FailureExemplar;
 import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.PostconditionStandings;
 import org.mavai.punit.statistics.DecisionRule;
 import org.mavai.punit.statistics.Methodology;
+import org.mavai.punit.verdict.CriterionRow;
+import org.mavai.punit.verdict.ExpirationStatus;
 import org.mavai.punit.verdict.LatencyEvaluation;
+import org.mavai.punit.verdict.PerCriterionStructure;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict.*;
+import org.mavai.punit.verdict.TerminationReason;
 
 /**
  * Serialises a {@link ProbabilisticTestVerdict} to the verdict XML
@@ -194,7 +200,7 @@ public final class VerdictXmlWriter {
         if (v.postconditionStandings().isEmpty()) {
             return;
         }
-        org.mavai.punit.api.spec.PostconditionStandings standings =
+        PostconditionStandings standings =
                 v.postconditionStandings().get();
         w.writeStartElement("postcondition-standings");
         for (var criterion : standings.criteria()) {
@@ -223,7 +229,7 @@ public final class VerdictXmlWriter {
                     w.writeAttribute("judge-undelivered", Integer.toString(row.undelivered()));
                 }
                 w.writeAttribute("observed-fraction",
-                        String.format(java.util.Locale.ROOT, "%.6f", row.observedFraction()));
+                        String.format(Locale.ROOT, "%.6f", row.observedFraction()));
                 w.writeEndElement();
             }
             w.writeEndElement();
@@ -240,9 +246,9 @@ public final class VerdictXmlWriter {
         if (v.perCriterion().isEmpty()) {
             return;
         }
-        org.mavai.punit.verdict.PerCriterionStructure pc = v.perCriterion().get();
+        PerCriterionStructure pc = v.perCriterion().get();
         w.writeStartElement("per-criterion");
-        for (org.mavai.punit.verdict.CriterionRow row : pc.criteria()) {
+        for (CriterionRow row : pc.criteria()) {
             w.writeStartElement("criterion");
             w.writeAttribute("id", row.criterionId());
             w.writeAttribute("verdict", row.verdict().name());
@@ -477,7 +483,7 @@ public final class VerdictXmlWriter {
 
     private static boolean describedRowHasUndecidedTrials(ProbabilisticTestVerdict v) {
         return v.perCriterion()
-                .flatMap(org.mavai.punit.verdict.PerCriterionStructure::firstInferential)
+                .flatMap(PerCriterionStructure::firstInferential)
                 .filter(row -> row.undecided() > 0)
                 .isPresent();
     }
@@ -631,7 +637,7 @@ public final class VerdictXmlWriter {
     /**
      * Maps punit's termination reasons to verdict XML standard reasons.
      */
-    private static String mapTerminationReason(org.mavai.punit.verdict.TerminationReason reason) {
+    private static String mapTerminationReason(TerminationReason reason) {
         return switch (reason) {
             case COMPLETED, MAX_ITERATIONS, NO_IMPROVEMENT,
                  SCORE_THRESHOLD_REACHED -> "COMPLETED";
@@ -722,13 +728,13 @@ public final class VerdictXmlWriter {
 
     // ── ExpirationStatus mapping ─────────────────────────────────────────
 
-    private static String expirationStatusName(org.mavai.punit.verdict.ExpirationStatus status) {
+    private static String expirationStatusName(ExpirationStatus status) {
         return switch (status) {
-            case org.mavai.punit.verdict.ExpirationStatus.NoExpiration n -> "NO_EXPIRATION";
-            case org.mavai.punit.verdict.ExpirationStatus.Valid v -> "VALID";
-            case org.mavai.punit.verdict.ExpirationStatus.ExpiringSoon s -> "EXPIRING_SOON";
-            case org.mavai.punit.verdict.ExpirationStatus.ExpiringImminently i -> "EXPIRING_IMMINENTLY";
-            case org.mavai.punit.verdict.ExpirationStatus.Expired e -> "EXPIRED";
+            case ExpirationStatus.NoExpiration n -> "NO_EXPIRATION";
+            case ExpirationStatus.Valid v -> "VALID";
+            case ExpirationStatus.ExpiringSoon s -> "EXPIRING_SOON";
+            case ExpirationStatus.ExpiringImminently i -> "EXPIRING_IMMINENTLY";
+            case ExpirationStatus.Expired e -> "EXPIRED";
         };
     }
 }

@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionCheck;
+import org.mavai.punit.api.ThresholdOrigin;
 import org.mavai.punit.api.judge.Judge;
 
 /**
@@ -255,7 +256,7 @@ public final class CriterionDecl<O> implements Decl<O> {
      * the baseline IS the source.
      */
     public CriterionDecl<O> contractRef(
-            org.mavai.punit.api.ThresholdOrigin origin, String ref) {
+            ThresholdOrigin origin, String ref) {
         return new CriterionDecl<>(
                 posture.withContractRef(origin, ref), postconditions, name, optionalSlack);
     }
@@ -447,7 +448,6 @@ public final class CriterionDecl<O> implements Decl<O> {
      * a trial that has already failed this criterion.
      */
     public CriterionDecl<O> judgedBy(Judge judge) {
-        Objects.requireNonNull(judge, "judge");
         return judgedBy(judge, JudgedChecks.wholeValue(judge));
     }
 
@@ -468,7 +468,6 @@ public final class CriterionDecl<O> implements Decl<O> {
      * The source is made by the contract's {@code rubric} method.
      */
     public CriterionDecl<O> judgedBy(Judge judge, RubricSource rubric) {
-        Objects.requireNonNull(judge, "judge");
         return judgedBy(judge, JudgedChecks.wholeValue(judge), rubric);
     }
 

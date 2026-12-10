@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
@@ -113,7 +114,7 @@ public final class WebhookVerdictSink implements VerdictSink {
 
         private final String url;
         private Duration timeout = Duration.ofSeconds(30);
-        private final java.util.HashMap<String, String> headers = new java.util.HashMap<>();
+        private final HashMap<String, String> headers = new HashMap<>();
         private HttpClient httpClient;
 
         private Builder(String url) {
