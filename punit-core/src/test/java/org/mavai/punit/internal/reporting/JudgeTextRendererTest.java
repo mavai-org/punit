@@ -17,11 +17,23 @@ class JudgeTextRendererTest {
     @DisplayName("a judge is disclosed with its fingerprint and its five counts")
     void fingerprintAndCounts() {
         JudgeActivity judge = new JudgeActivity("safe-advice", "9c1e4a70b2d5",
-                198, 0, 0, 0, 2, Map.of(), List.of(), 0, List.of(), 0, false, 0);
+                198, 0, 0, 0, 2, Map.of(), List.of(), 0, List.of(), 0, false, 0, 0);
 
         assertThat(JudgeTextRenderer.render("safe", List.of(judge))).containsExactly(
                 "criterion 'safe' · judge 'safe-advice' (fingerprint 9c1e4a70b2d5): "
                         + "198 passed, 0 failed, 0 cannot-judge, 0 undelivered, 2 skipped");
+    }
+
+    @Test
+    @DisplayName("the tokens a judge reported are stated with its counts")
+    void tokens() {
+        JudgeActivity judge = new JudgeActivity("safe-advice", "9c1e4a70b2d5",
+                200, 0, 0, 0, 0, Map.of(), List.of(), 0, List.of(), 0, false, 0, 24_000);
+
+        assertThat(JudgeTextRenderer.render("safe", List.of(judge))).containsExactly(
+                "criterion 'safe' · judge 'safe-advice' (fingerprint 9c1e4a70b2d5): "
+                        + "200 passed, 0 failed, 0 cannot-judge, 0 undelivered, 0 skipped, "
+                        + "24,000 tokens");
     }
 
     @Test
@@ -31,7 +43,7 @@ class JudgeTextRendererTest {
                 190, 4, 1, 5, 0,
                 Map.of(DeliveryCause.UNUSABLE_RESPONSE, 1, DeliveryCause.SERVER_ERROR, 4),
                 List.of(new JudgeActivity.Error(88, "HTTP 503")), 4,
-                List.of(new JudgeActivity.FailedTrial(41, 0, "No warning is given.")), 3, false, 0);
+                List.of(new JudgeActivity.FailedTrial(41, 0, "No warning is given.")), 3, false, 0, 0);
 
         assertThat(JudgeTextRenderer.render("safe", List.of(judge))).containsExactly(
                 "criterion 'safe' · judge 'safe-advice' (fingerprint 9c1e4a70b2d5): "

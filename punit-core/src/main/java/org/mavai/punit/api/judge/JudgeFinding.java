@@ -9,15 +9,25 @@ import java.util.OptionalInt;
  *
  * @param judge the judge's name
  * @param kind how the judged check ended for this trial
+ * @param attempts the requests the judgement took
+ * @param httpStatus the HTTP status of the last failed attempt, or
+ *     {@link #NO_STATUS}
+ * @param tokens the tokens the judge reported for this trial's
+ *     judgement, 0 where it reported none
  */
-public record JudgeFinding(String judge, Kind kind, int attempts, int httpStatus) {
+public record JudgeFinding(String judge, Kind kind, int attempts, int httpStatus, long tokens) {
 
     /** The {@link #httpStatus()} of a finding with no failed HTTP attempt. */
     public static final int NO_STATUS = 0;
 
     /** A finding from one attempt, or from none for a judge that was not asked. */
     public JudgeFinding(String judge, Kind kind) {
-        this(judge, kind, kind == Kind.SKIPPED ? 0 : 1, NO_STATUS);
+        this(judge, kind, kind == Kind.SKIPPED ? 0 : 1, NO_STATUS, 0);
+    }
+
+    /** A finding for which the judge reported no tokens. */
+    public JudgeFinding(String judge, Kind kind, int attempts, int httpStatus) {
+        this(judge, kind, attempts, httpStatus, 0);
     }
 
     /** The HTTP status of the last failed attempt, where there was one. */
@@ -67,5 +77,8 @@ public record JudgeFinding(String judge, Kind kind, int attempts, int httpStatus
     public JudgeFinding {
         Objects.requireNonNull(judge, "judge");
         Objects.requireNonNull(kind, "kind");
+        if (tokens < 0) {
+            throw new IllegalArgumentException("tokens must not be negative: " + tokens);
+        }
     }
 }

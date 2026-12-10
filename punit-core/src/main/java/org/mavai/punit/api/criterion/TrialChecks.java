@@ -92,9 +92,12 @@ final class TrialChecks {
                 request = request.withRubric(text.get());
             }
         }
+        // A tracker per request: the judge's tokens are its own, kept
+        // apart from the service's.
+        TokenTracker tracker = TokenTracker.create();
         JudgeAnswer answered;
         try {
-            answered = judge.judge(request, TokenTracker.create());
+            answered = judge.judge(request, tracker);
         } catch (JudgeDefectException stated) {
             throw stated;
         } catch (RuntimeException e) {
@@ -106,19 +109,19 @@ final class TrialChecks {
         return switch (answered.judgement()) {
             case Outcome.Fail<Judgement> undelivered -> new PostconditionResult.Judged(
                     description, required,
-                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered),
+                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered, tracker),
                     Optional.of(undelivered.failure()));
             case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
                 case Judgement.Pass pass -> new PostconditionResult.Judged(
                         description, required,
-                        finding(judge, JudgeFinding.Kind.PASSED, answered), Optional.empty());
+                        finding(judge, JudgeFinding.Kind.PASSED, answered, tracker), Optional.empty());
                 case Judgement.Fail fail -> new PostconditionResult.Judged(
                         description, required,
-                        finding(judge, JudgeFinding.Kind.FAILED, answered),
+                        finding(judge, JudgeFinding.Kind.FAILED, answered, tracker),
                         Optional.of(explanation(description, fail.explanation())));
                 case Judgement.CannotJudge cannot -> new PostconditionResult.Judged(
                         description, required,
-                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered),
+                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered, tracker),
                         Optional.of(explanation(description, cannot.explanation())));
             };
         };
@@ -136,8 +139,9 @@ final class TrialChecks {
         return ((Outcome.Fail<?>) Outcome.fail(description, explanation)).failure();
     }
 
-    private static JudgeFinding finding(Judge judge, JudgeFinding.Kind kind, JudgeAnswer answered) {
+    private static JudgeFinding finding(
+            Judge judge, JudgeFinding.Kind kind, JudgeAnswer answered, TokenTracker tracker) {
         return new JudgeFinding(judge.name(), kind, answered.attempts(),
-                answered.status().orElse(JudgeFinding.NO_STATUS));
+                answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens());
     }
 }

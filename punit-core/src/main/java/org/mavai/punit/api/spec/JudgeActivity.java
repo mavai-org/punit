@@ -51,6 +51,8 @@ import org.mavai.punit.api.judge.JudgeFinding;
  * @param retrying whether the judge retries a failed delivery
  * @param retries the attempts beyond the first that its requests took
  *     in all; always 0 for a judge that does not retry
+ * @param tokens the tokens the judge reported across its judgements;
+ *     0 for a judge that reports none
  */
 public record JudgeActivity(
         String judge,
@@ -66,7 +68,8 @@ public record JudgeActivity(
         List<FailedTrial> failedTrials,
         int failedElided,
         boolean retrying,
-        int retries) {
+        int retries,
+        long tokens) {
 
     /** How many errors, and how many failed trials, a record states in full. */
     public static final int CAP = 3;
@@ -147,7 +150,7 @@ public record JudgeActivity(
         return new JudgeActivity(judge, fingerprint, passed, failed, cannotJudge,
                 undelivered + 1, skipped, undeliveredByCause, withStop,
                 stated ? errorsElided : errorsElided + 1, failedTrials, failedElided,
-                retrying, retries);
+                retrying, retries, tokens);
     }
 
     /**
@@ -216,6 +219,7 @@ public record JudgeActivity(
                 continue;
             }
             tally.retries += finding.retries();
+            tally.tokens += finding.tokens();
             switch (finding.kind()) {
                 case PASSED -> tally.passed++;
                 case FAILED -> {
@@ -241,6 +245,7 @@ public record JudgeActivity(
         final String fingerprint;
         final boolean retrying;
         int retries;
+        long tokens;
         int passed;
         int failed;
         int cannotJudge;
@@ -262,7 +267,7 @@ public record JudgeActivity(
                     Math.max(0, errors.size() - CAP),
                     failedTrials.subList(0, Math.min(CAP, failedTrials.size())),
                     Math.max(0, failedTrials.size() - CAP),
-                    retrying, retrying ? retries : 0);
+                    retrying, retrying ? retries : 0, tokens);
         }
     }
 }

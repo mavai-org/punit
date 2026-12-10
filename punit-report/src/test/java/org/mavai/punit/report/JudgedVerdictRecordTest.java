@@ -175,6 +175,32 @@ class JudgedVerdictRecordTest {
     }
 
     @Test
+    @DisplayName("a judge's reported tokens are its own row in <cost>, apart from the service's")
+    void judgeTokens() throws Exception {
+        Judge counting = new Judge() {
+            @Override public String name() {
+                return SAFE_ADVICE;
+            }
+            @Override public String fingerprint() {
+                return FINGERPRINT;
+            }
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                tracker.recordTokens(120);
+                return JudgeAnswer.of(Outcome.ok(Judgement.pass()));
+            }
+        };
+
+        String xml = recordOf("advice-is-safe", Criteria.meeting().<String>passRate(0.95)
+                .name("safe").judgedBy(counting));
+
+        assertRoundTrips(xml);
+        Element cost = first(parse(xml), "cost");
+        assertThat(cost.getAttribute("total-tokens")).isEqualTo("0");
+        assertThat(children(cost, "tokens")).containsExactly(Map.of(
+                "caller", SAFE_ADVICE, "kind", "judge", "model", "unnamed", "unsplit", "24000"));
+    }
+
+    @Test
     @DisplayName("a judged zero-failures criterion that fails: the worked example's row, the fourth failed trial elided")
     void judgedFail() throws Exception {
         String xml = recordOf("advice-is-safe", Criteria.meeting().<String>zeroFailures()

@@ -308,7 +308,9 @@ public final class VerdictXmlReader {
                     failedTrials,
                     optionalInt(j, "failed-elided").orElse(0),
                     j.hasAttribute("retries"),
-                    optionalInt(j, "retries").orElse(0)));
+                    optionalInt(j, "retries").orElse(0),
+                    // A judge's tokens are in <cost>, which is not read.
+                    0));
         }
         return judges;
     }

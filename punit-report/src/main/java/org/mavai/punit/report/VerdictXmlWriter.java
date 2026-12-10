@@ -1,6 +1,7 @@
 package org.mavai.punit.report;
 
 import java.io.OutputStream;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -53,9 +54,10 @@ import org.mavai.punit.verdict.TerminationReason;
  * that did not arrive by cause, the first failed requests and its
  * reasoning for the first trials it failed. A run stopped on a judge
  * that could not be used as configured is recorded with the termination
- * reason {@code JUDGE_DEFECT} and no verdict value. The token rows of
- * {@code <cost>}, a judge's retries and a budget's owner are not
- * written.
+ * reason {@code JUDGE_DEFECT} and no verdict value. {@code <cost>}
+ * carries one token row per judge that reported tokens, as one unsplit
+ * number on an unnamed model; the service's own token row and a
+ * budget's owner are not written.
  *
  * <p>PUnit-specific extensions not in the verdict-XML standard
  * (pacing, environment, expiration, correlation ID, JUnit pass
@@ -131,7 +133,7 @@ public final class VerdictXmlWriter {
         v.provenance().ifPresent(p -> writeProvenanceUnchecked(w, p));
         v.statistics().baseline().ifPresent(b -> writeBaselineUnchecked(w, b));
         writeTermination(w, v.termination());
-        writeCost(w, v.cost(), v.execution());
+        writeCost(w, v);
         writeWarnings(w, v.statistics());
         v.pacing().ifPresent(p -> writePacingUnchecked(w, p));
         writeEnvironment(w, v.environmentMetadata());
@@ -511,7 +513,9 @@ public final class VerdictXmlWriter {
         w.writeEndElement();
     }
 
-    private void writeCost(XMLStreamWriter w, CostSummary cost, ExecutionSummary exec) throws XMLStreamException {
+    private void writeCost(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
+        CostSummary cost = v.cost();
+        ExecutionSummary exec = v.execution();
         w.writeStartElement("cost");
         w.writeAttribute("total-time-ms", Long.toString(exec.elapsedMs()));
         w.writeAttribute("total-tokens", Long.toString(cost.methodTokensConsumed()));
@@ -521,7 +525,33 @@ public final class VerdictXmlWriter {
         long avgTokens = exec.samplesExecuted() > 0
                 ? cost.methodTokensConsumed() / exec.samplesExecuted() : 0;
         w.writeAttribute("avg-tokens-per-sample", Long.toString(avgTokens));
+        for (Map.Entry<String, Long> judge : judgeTokens(v).entrySet()) {
+            w.writeStartElement("tokens");
+            w.writeAttribute("caller", judge.getKey());
+            w.writeAttribute("kind", "judge");
+            w.writeAttribute("model", "unnamed");
+            w.writeAttribute("unsplit", Long.toString(judge.getValue()));
+            w.writeEndElement();
+        }
         w.writeEndElement();
+    }
+
+    /**
+     * The tokens each judge reported, by judge name in the order the
+     * criteria name them; a judge several criteria name is one caller.
+     */
+    private static Map<String, Long> judgeTokens(ProbabilisticTestVerdict v) {
+        Map<String, Long> tokens = new LinkedHashMap<>();
+        v.perCriterion().ifPresent(pc -> {
+            for (CriterionRow row : pc.criteria()) {
+                for (JudgeActivity judge : row.judges()) {
+                    if (judge.tokens() > 0) {
+                        tokens.merge(judge.judge(), judge.tokens(), Long::sum);
+                    }
+                }
+            }
+        });
+        return tokens;
     }
 
     private void writeProvenance(XMLStreamWriter w, SpecProvenance prov) throws XMLStreamException {

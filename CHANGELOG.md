@@ -131,6 +131,15 @@ carry them.
   value or input sent to a judge that is not text, a matching check with no
   expected value. Under `FAIL_SAMPLE` these were counted as failed samples,
   against the service.
+- **A judge's tokens are counted and disclosed.** The tokens a judge
+  records on the tracker it is handed are kept apart from the service's:
+  each finding carries its judgement's tokens (`JudgeFinding.tokens()`),
+  `JudgeActivity.tokens()` sums them per judge and criterion, the console
+  line of a judge states them, and the verdict record's `<cost>` carries
+  one `<tokens kind="judge" model="unnamed" unsplit="…">` row per judge
+  that reported any. `<cost>`'s attributes still count the service under
+  test only, and the service's own token row is not written yet; the
+  reader does not restore a judge's tokens from `<cost>`.
 - **`PostconditionResult` is a sealed type of two kinds.** `Checked` is the
   result of a check that is not judged (`description`, `outcome`,
   `required`, as the record had); `Judged` is the result of a judged check,

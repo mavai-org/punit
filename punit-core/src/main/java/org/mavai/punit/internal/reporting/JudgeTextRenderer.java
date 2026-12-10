@@ -2,6 +2,7 @@ package org.mavai.punit.internal.reporting;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 import org.mavai.punit.api.spec.JudgeActivity;
@@ -40,7 +41,8 @@ public final class JudgeTextRenderer {
                     "criterion '%s' · judge '%s' (fingerprint %s): %d passed, %d failed, "
                             + "%d cannot-judge, %d undelivered, %d skipped",
                     criterionId, judge.judge(), judge.fingerprint(), judge.passed(),
-                    judge.failed(), judge.cannotJudge(), judge.undelivered(), judge.skipped()));
+                    judge.failed(), judge.cannotJudge(), judge.undelivered(), judge.skipped())
+                    + (judge.tokens() > 0 ? String.format(Locale.ROOT, ", %,d tokens", judge.tokens()) : ""));
             if (!judge.undeliveredByCause().isEmpty()) {
                 lines.add("  undelivered by cause: " + judge.undeliveredByCause().entrySet().stream()
                         .map(cause -> cause.getKey().token() + " " + cause.getValue())
