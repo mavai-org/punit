@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
@@ -16,7 +17,9 @@ import org.mavai.punit.verdict.PUnitVerdict;
  *
  * <p>This is the enforcement point for CI pipelines. It reads the structured
  * verdict XMLs produced during test execution and fails if any verdict is
- * {@link PUnitVerdict#FAIL}.
+ * {@link PUnitVerdict#FAIL}, if any configuration was refused, or if any
+ * run was stopped by a judge's defect. The last two measured nothing,
+ * and a record that measured nothing must not pass unnoticed.
  *
  * <p>Designed to be invoked by the {@code punitVerify} Gradle task, mirroring
  * the JaCoCo pattern: test execution produces data, a separate verification
@@ -45,15 +48,19 @@ public final class VerdictVerifier {
     }
 
     /**
-     * Summary of a failed verdict.
+     * Summary of a record that fails verification.
      *
      * @param testName        fully qualified test name
      * @param observedPassRate the observed pass rate
      * @param minPassRate      the required pass rate
-     * @param verdict          the PUnit verdict
+     * @param verdict          the PUnit verdict; empty for a run a judge's
+     *                         defect stopped
+     * @param reason           why the record fails verification, as the
+     *                         record states it
      */
     public record FailedVerdict(String testName, double observedPassRate,
-                                double minPassRate, PUnitVerdict verdict) {}
+                                double minPassRate, Optional<PUnitVerdict> verdict,
+                                String reason) {}
 
     /**
      * Verifies all verdict XMLs in the given directory.
@@ -70,16 +77,20 @@ public final class VerdictVerifier {
 
         List<FailedVerdict> failures = new ArrayList<>();
         for (ProbabilisticTestVerdict verdict : verdicts) {
-            // A refused configuration fails verification too: it is a
-            // configuration problem that must not pass unnoticed in CI.
-            if (verdict.punitVerdict() == PUnitVerdict.FAIL || verdict.decision().refused()) {
+            // A refused configuration, and a run a broken judge stopped,
+            // fail verification too: each is a fault of the test's own
+            // set-up that measured nothing, and must not pass unnoticed in CI.
+            if (verdict.punitVerdict().filter(v -> v == PUnitVerdict.FAIL).isPresent()
+                    || verdict.decision().refused()
+                    || verdict.stoppedOnJudgeDefect()) {
                 String testName = verdict.identity().className() + "."
                         + verdict.identity().methodName();
                 failures.add(new FailedVerdict(
                         testName,
                         verdict.execution().observedPassRate(),
                         verdict.execution().minPassRate(),
-                        verdict.punitVerdict()));
+                        verdict.punitVerdict(),
+                        verdict.verdictReason()));
             }
         }
 
@@ -102,11 +113,15 @@ public final class VerdictVerifier {
 
         for (FailedVerdict f : result.failures()) {
             sb.append("  FAIL: ").append(f.testName()).append("\n");
-            sb.append("        observed: ")
-                    .append(String.format("%.4f", f.observedPassRate()))
-                    .append(" < required: ")
-                    .append(String.format("%.4f", f.minPassRate()))
-                    .append("\n\n");
+            if (f.verdict().filter(v -> v == PUnitVerdict.FAIL).isPresent()) {
+                sb.append("        observed: ")
+                        .append(String.format("%.4f", f.observedPassRate()))
+                        .append(" < required: ")
+                        .append(String.format("%.4f", f.minPassRate()))
+                        .append("\n\n");
+            } else {
+                sb.append("        ").append(f.reason()).append("\n\n");
+            }
         }
 
         return sb.toString().trim();

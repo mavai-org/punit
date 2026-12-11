@@ -6,10 +6,11 @@ import java.util.Optional;
 
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.PostconditionResult;
+import org.mavai.punit.api.judge.JudgeFinding;
 
 /**
  * The full per-sample evaluation record for one criterion: the
- * two-valued outcome, the per-postcondition results when the chain
+ * outcome, the per-postcondition results when the chain
  * ran, and — for a FAIL that did not run the chain — the reason the
  * chain did not run.
  *
@@ -59,10 +60,10 @@ public record CriterionSampleResult(
         Objects.requireNonNull(reason, "reason");
         postconditionResults = List.copyOf(postconditionResults);
 
-        if (outcome == CriterionSampleOutcome.PASS) {
+        if (outcome != CriterionSampleOutcome.FAIL) {
             if (reason.isPresent()) {
                 throw new IllegalArgumentException(
-                        "PASS result must not carry a reason");
+                        outcome + " result must not carry a reason");
             }
         } else {
             // FAIL: exactly one of postcondition results (condition
@@ -75,6 +76,20 @@ public record CriterionSampleResult(
         }
     }
 
+    /**
+     * The finding of the judge that left this result undecided: that of
+     * the first check that did. Empty for a result that is not undecided.
+     */
+    public Optional<JudgeFinding> undecidedBy() {
+        if (outcome != CriterionSampleOutcome.UNDECIDED) {
+            return Optional.empty();
+        }
+        return postconditionResults.stream()
+                .filter(PostconditionResult::undecided)
+                .findFirst()
+                .flatMap(PostconditionResult::judge);
+    }
+
     public static CriterionSampleResult pass(
             String criterionId, List<PostconditionResult> results) {
         return new CriterionSampleResult(
@@ -85,6 +100,16 @@ public record CriterionSampleResult(
             String criterionId, List<PostconditionResult> results) {
         return new CriterionSampleResult(
                 criterionId, CriterionSampleOutcome.FAIL, results, Optional.empty());
+    }
+
+    /**
+     * The result of a trial in which no check failed and a judge that
+     * was asked reached no decision.
+     */
+    public static CriterionSampleResult undecided(
+            String criterionId, List<PostconditionResult> results) {
+        return new CriterionSampleResult(
+                criterionId, CriterionSampleOutcome.UNDECIDED, results, Optional.empty());
     }
 
     /**

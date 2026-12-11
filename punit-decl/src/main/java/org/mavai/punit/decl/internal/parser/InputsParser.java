@@ -16,13 +16,15 @@ import java.util.stream.Collectors;
 import org.mavai.punit.decl.spi.FileInput;
 import org.mavai.punit.decl.internal.model.FormDeclaration;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.MediaKind;
 import org.mavai.punit.decl.spi.MessageParts;
 import org.mavai.punit.decl.internal.model.PostconditionForm;
 
 /**
  * The {@code inputs:} block: scalars, flat argument lists, file-sourced
- * parts, ordered part lists, and per-input {@code expected:} entries.
+ * parts, ordered part lists, judged exchanges, and per-input
+ * {@code expected:} entries.
  * File-sourced parts resolve relative to the contract file and are read
  * once at load time, so an unreadable file refuses before any
  * invocation.
@@ -43,11 +45,20 @@ final class InputsParser {
         for (Object entry : entries) {
             index++;
             String where = "inputs entry " + index;
-            if (entry instanceof Map<?, ?> mapping
-                    && mapping.keySet().stream().map(String::valueOf).collect(Collectors.toSet())
-                            .equals(Set.of("input", "expected"))) {
+            Set<String> keys = entry instanceof Map<?, ?> mapping
+                    ? mapping.keySet().stream().map(String::valueOf).collect(Collectors.toSet())
+                    : Set.of();
+            // `response:` marks a judged exchange; an entry-level
+            // `rubric:` belongs to one and is refused without it.
+            boolean exchange = keys.contains("response") || keys.contains("rubric");
+            if (exchange && !keys.contains("expected")) {
+                inputs.add(InputDeclaration.bare(
+                        judgedExchange(requireMapping(entry, where), where)));
+            } else if (exchange || keys.equals(Set.of("input", "expected"))) {
                 Map<String, Object> pair = requireMapping(entry, where);
-                Object inputValue = normalised(pair.get("input"), where, baseDir, roots);
+                Object inputValue = exchange
+                        ? judgedExchange(pair, where)
+                        : normalised(pair.get("input"), where, baseDir, roots);
                 String expectedWhere = "expected for input '" + display(inputValue) + "'";
                 Object expected = pair.get("expected");
                 List<?> expectedEntries = expected instanceof Map<?, ?> single
@@ -58,7 +69,9 @@ final class InputsParser {
                 }
                 List<FormDeclaration> forms = new ArrayList<>();
                 for (Object formEntry : expectedEntries) {
-                    forms.add(FormParser.parse(requireMapping(formEntry, expectedWhere), expectedWhere, views));
+                    forms.add(FormParser.parseExpected(
+                            requireMapping(formEntry, expectedWhere), expectedWhere, views,
+                            rubric -> rubricText(rubric, expectedWhere, baseDir, roots)));
                 }
                 for (FormDeclaration declaration : forms) {
                     if (declaration.form() == PostconditionForm.PARSES) {
@@ -71,6 +84,46 @@ final class InputsParser {
             }
         }
         return inputs;
+    }
+
+    private static final List<String> EXCHANGE_KEYS = List.of("input", "response", "rubric");
+
+    /**
+     * An input entry naming what a judge under test is sent:
+     * {@code input:}, {@code response:} and an optional
+     * {@code rubric:}, each a string, beside an optional
+     * {@code expected:}. Whether the contract's service is a judge is
+     * settled where the services file is known.
+     */
+    private static JudgedExchange judgedExchange(Map<String, Object> entry, String where) {
+        List<String> unknown = entry.keySet().stream()
+                .filter(key -> !EXCHANGE_KEYS.contains(key) && !key.equals("expected"))
+                .sorted()
+                .map(key -> "`" + key + ":`")
+                .toList();
+        if (!unknown.isEmpty()) {
+            throw fail(where + ": a judged exchange takes `input:`, `response:`, `rubric:` and "
+                    + "`expected:`, not " + String.join(", ", unknown));
+        }
+        if (!entry.containsKey("response")) {
+            throw fail(where + ": `rubric:` beside `input:` belongs to a judged exchange, the "
+                    + "input of a judge under test, which needs `response:`; a rubric for a "
+                    + "judged check is written under `expected:`, beside `judge:`");
+        }
+        if (!entry.containsKey("input")) {
+            throw fail(where + ": a judged exchange needs `input:`, what the judged service "
+                    + "was asked");
+        }
+        for (String key : EXCHANGE_KEYS) {
+            if (entry.containsKey(key) && !(entry.get(key) instanceof String)) {
+                throw fail(where + ": `" + key + ":` of a judged exchange is a string");
+            }
+        }
+        JudgedExchange exchange = JudgedExchange.of(
+                (String) entry.get("input"), (String) entry.get("response"));
+        return entry.containsKey("rubric")
+                ? exchange.withRubric((String) entry.get("rubric"))
+                : exchange;
     }
 
     /**
@@ -119,7 +172,7 @@ final class InputsParser {
         String key = single.getKey();
         Object value = single.getValue();
         if (key.equals("text")) {
-            return textPart(value, where, baseDir, roots);
+            return textValue(value, "text", where, baseDir, roots);
         }
         MediaKind kind = MediaKind.forKey(key);
         if (kind != null) {
@@ -133,8 +186,21 @@ final class InputsParser {
                 + ", or an `{input, expected}` entry");
     }
 
-    /** A {@code text:} part — an inline string, or {@code {file: <path>}} decoded as UTF-8 text. */
-    private static String textPart(Object value, String where, Path baseDir, Roots roots) {
+    /** A {@code rubric:} operand — non-empty inline text, or {@code {file: <path>}} read as UTF-8 text. */
+    private static String rubricText(Object value, String where, Path baseDir, Roots roots) {
+        boolean inline = value instanceof String text && !text.isEmpty();
+        boolean fileReference = value instanceof Map<?, ?> reference
+                && reference.size() == 1
+                && reference.get("file") instanceof String;
+        if (!inline && !fileReference) {
+            throw fail(where + ": `rubric:` is non-empty text or `{file: <path>}`");
+        }
+        return textValue(value, "rubric", where, baseDir, roots);
+    }
+
+    /** A text value under {@code key} — an inline string, or {@code {file: <path>}} decoded as UTF-8 text. */
+    private static String textValue(Object value, String key, String where, Path baseDir,
+            Roots roots) {
         if (value instanceof String text) {
             return text;
         }
@@ -148,10 +214,10 @@ final class InputsParser {
                         .decode(java.nio.ByteBuffer.wrap(resolved.data()))
                         .toString();
             } catch (CharacterCodingException error) {
-                throw fail(where + ": `text:` file is not valid UTF-8 text: " + error, error);
+                throw fail(where + ": `" + key + ":` file is not valid UTF-8 text: " + error, error);
             }
         }
-        throw fail(where + ": `text:` is a string or a `{file: <path>}` mapping");
+        throw fail(where + ": `" + key + ":` is a string or a `{file: <path>}` mapping");
     }
 
     private record Resolved(Path path, byte[] data) {}

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.CriterionDeclaration;
@@ -24,6 +25,8 @@ import org.mavai.punit.decl.internal.model.FormDeclaration;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
 import org.mavai.punit.decl.internal.model.LatencyDeclaration;
 import org.mavai.punit.decl.internal.model.PostconditionForm;
+import org.mavai.punit.decl.spi.FileInput;
+import org.mavai.punit.decl.spi.MessageParts;
 import org.mavai.punit.statistics.StatisticalDefaults;
 
 /**
@@ -108,6 +111,7 @@ public final class ContractParser {
                         + "`expected:` entries supplement a criterion's forms, never replace them");
             }
         }
+        refuseJudgedMediaInputs(criteria, inputs);
         criteria = resolveDefaultSubjects(criteria, views);
         inputs = resolveExpectedSubjects(inputs, criteria, views);
 
@@ -134,6 +138,37 @@ public final class ContractParser {
                 confidenceDeclared,
                 latency,
                 sourcePath);
+    }
+
+    /**
+     * A judge is sent the input that produced the response, and in this
+     * format version it takes text only: a contract that holds a judged
+     * form and an input with a media part is refused, since the text
+     * parts alone would have the judge assess a response without what
+     * the service saw.
+     */
+    private static void refuseJudgedMediaInputs(
+            List<CriterionDeclaration> criteria, List<InputDeclaration> inputs) {
+        boolean judged = Stream.concat(
+                        criteria.stream().flatMap(criterion -> criterion.forms().stream()),
+                        inputs.stream().flatMap(input -> input.expected().stream()))
+                .anyMatch(form -> form.form().judged());
+        if (!judged) {
+            return;
+        }
+        for (int index = 0; index < inputs.size(); index++) {
+            if (hasMediaPart(inputs.get(index).value())) {
+                throw fail("inputs entry " + (index + 1) + " has a media part, and the contract "
+                        + "declares a `judge:` form — judges take text inputs in this version");
+            }
+        }
+    }
+
+    private static boolean hasMediaPart(Object input) {
+        if (input instanceof MessageParts message) {
+            return message.parts().stream().anyMatch(FileInput.class::isInstance);
+        }
+        return input instanceof FileInput;
     }
 
     /**

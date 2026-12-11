@@ -1,26 +1,35 @@
 package org.mavai.punit.report;
 
 import java.io.OutputStream;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.FailureCount;
 import org.mavai.punit.api.spec.FailureExemplar;
+import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.PostconditionStandings;
 import org.mavai.punit.statistics.DecisionRule;
 import org.mavai.punit.statistics.Methodology;
+import org.mavai.punit.verdict.CriterionRow;
+import org.mavai.punit.verdict.ExpirationStatus;
 import org.mavai.punit.verdict.LatencyEvaluation;
+import org.mavai.punit.verdict.PerCriterionStructure;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict.*;
+import org.mavai.punit.verdict.TerminationReason;
 
 /**
  * Serialises a {@link ProbabilisticTestVerdict} to the verdict XML
  * interchange format.
  *
  * <p>The output conforms to the {@code http://mavai.org/verdict/1.0}
- * namespace and the {@code verdict-1.11.xsd} schema bundled with this
+ * namespace and the {@code verdict-1.12.xsd} schema bundled with this
  * module: every record states the methodology whose decision rules
  * produced it, the versioned rule on every criterion row and latency
  * evaluation, each dimension's verdict and whether it was enforced or
@@ -37,6 +46,19 @@ import org.mavai.punit.verdict.ProbabilisticTestVerdict.*;
  * inferential criterion, {@code <statistics>} describes the first
  * inferential one.
  *
+ * <p>A criterion with trials a judge left undecided states them apart
+ * from its fails, states no observed rate, and names the cause when the
+ * undecided trials decide it; such a criterion is not described by
+ * {@code <statistics>}. Every judge a criterion names has a
+ * {@code <judge>} child: its fingerprint, its counts, the judgements
+ * that did not arrive by cause, the first failed requests and its
+ * reasoning for the first trials it failed. A run stopped on a judge
+ * that could not be used as configured is recorded with the termination
+ * reason {@code JUDGE_DEFECT} and no verdict value. {@code <cost>}
+ * carries one token row per judge that reported tokens, as one unsplit
+ * number on an unnamed model; the service's own token row and a
+ * budget's owner are not written.
+ *
  * <p>PUnit-specific extensions not in the verdict-XML standard
  * (pacing, environment, expiration, correlation ID, JUnit pass
  * status) are not serialised. The verdict model in punit-core
@@ -51,7 +73,7 @@ public final class VerdictXmlWriter {
      * standard namespace.
      */
     static final String NAMESPACE = "http://mavai.org/verdict/1.0";
-    static final String VERSION = "1.11";
+    static final String VERSION = "1.12";
 
     private static final XMLOutputFactory OUTPUT_FACTORY = XMLOutputFactory.newFactory();
 
@@ -96,6 +118,11 @@ public final class VerdictXmlWriter {
             w.writeEndElement();
             return;
         }
+        if (v.stoppedOnJudgeDefect()) {
+            writeStoppedBody(w, v);
+            w.writeEndElement();
+            return;
+        }
 
         writeIdentity(w, v.identity());
         writeExecution(w, v.execution());
@@ -106,7 +133,7 @@ public final class VerdictXmlWriter {
         v.provenance().ifPresent(p -> writeProvenanceUnchecked(w, p));
         v.statistics().baseline().ifPresent(b -> writeBaselineUnchecked(w, b));
         writeTermination(w, v.termination());
-        writeCost(w, v.cost(), v.execution());
+        writeCost(w, v);
         writeWarnings(w, v.statistics());
         v.pacing().ifPresent(p -> writePacingUnchecked(w, p));
         writeEnvironment(w, v.environmentMetadata());
@@ -142,6 +169,27 @@ public final class VerdictXmlWriter {
     }
 
     /**
+     * A run stopped on a judge that could not be used as configured: the
+     * execution so far, the termination naming the judge and what
+     * refused it, each criterion's counts with what its judges did, and
+     * no verdict value — the stop is a fault in the test's own
+     * machinery, never INCONCLUSIVE and never a failure of the service.
+     */
+    private void writeStoppedBody(XMLStreamWriter w, ProbabilisticTestVerdict v)
+            throws XMLStreamException {
+        writeIdentity(w, v.identity());
+        writeExecution(w, v.execution());
+        writeCovariates(w, v.covariates());
+        v.provenance().ifPresent(p -> writeProvenanceUnchecked(w, p));
+        writeTermination(w, v.termination());
+        writePerCriterion(w, v);
+        writePostconditionStandings(w, v);
+        w.writeStartElement("verdict");
+        w.writeAttribute("reason", v.verdictReason());
+        w.writeEndElement();
+    }
+
+    /**
      * The postcondition standings (schema revision 1.3): one
      * {@code <criterion>} per criterion carrying standings — its
      * declared optional-slack budget verbatim where declared — and one
@@ -154,7 +202,7 @@ public final class VerdictXmlWriter {
         if (v.postconditionStandings().isEmpty()) {
             return;
         }
-        org.mavai.punit.api.spec.PostconditionStandings standings =
+        PostconditionStandings standings =
                 v.postconditionStandings().get();
         w.writeStartElement("postcondition-standings");
         for (var criterion : standings.criteria()) {
@@ -174,8 +222,16 @@ public final class VerdictXmlWriter {
                 w.writeAttribute("passed", Integer.toString(row.passed()));
                 w.writeAttribute("failed", Integer.toString(row.failed()));
                 w.writeAttribute("skipped", Integer.toString(row.skipped()));
+                // On a judged check, the trials its judge left undecided,
+                // by cause; absent means none.
+                if (row.cannotJudge() > 0) {
+                    w.writeAttribute("cannot-judge", Integer.toString(row.cannotJudge()));
+                }
+                if (row.undelivered() > 0) {
+                    w.writeAttribute("judge-undelivered", Integer.toString(row.undelivered()));
+                }
                 w.writeAttribute("observed-fraction",
-                        String.format(java.util.Locale.ROOT, "%.6f", row.observedFraction()));
+                        String.format(Locale.ROOT, "%.6f", row.observedFraction()));
                 w.writeEndElement();
             }
             w.writeEndElement();
@@ -192,9 +248,9 @@ public final class VerdictXmlWriter {
         if (v.perCriterion().isEmpty()) {
             return;
         }
-        org.mavai.punit.verdict.PerCriterionStructure pc = v.perCriterion().get();
+        PerCriterionStructure pc = v.perCriterion().get();
         w.writeStartElement("per-criterion");
-        for (org.mavai.punit.verdict.CriterionRow row : pc.criteria()) {
+        for (CriterionRow row : pc.criteria()) {
             w.writeStartElement("criterion");
             w.writeAttribute("id", row.criterionId());
             w.writeAttribute("verdict", row.verdict().name());
@@ -203,8 +259,14 @@ public final class VerdictXmlWriter {
                 // row carries no rate, threshold, rule or required count.
                 w.writeAttribute("mode", row.mode().label());
             }
+            if (row.decidedByJudgeFailures()) {
+                w.writeAttribute("cause", "decided-by-judge-failures");
+            }
             w.writeAttribute("pass", Integer.toString(row.pass()));
             w.writeAttribute("fail", Integer.toString(row.fail()));
+            if (row.undecided() > 0) {
+                w.writeAttribute("undecided", Integer.toString(row.undecided()));
+            }
             w.writeAttribute("inconclusive", Integer.toString(row.inconclusive()));
             w.writeAttribute("total", Integer.toString(row.total()));
             if (!Double.isNaN(row.observedRate())) {
@@ -221,12 +283,65 @@ public final class VerdictXmlWriter {
             if (row.requiredPass().isPresent()) {
                 w.writeAttribute("required-pass", Integer.toString(row.requiredPass().getAsInt()));
             }
+            for (JudgeActivity judge : row.judges()) {
+                writeJudge(w, judge);
+            }
             w.writeEndElement();
         }
         w.writeStartElement("composite");
         w.writeAttribute("value", pc.composite().name());
         w.writeAttribute("mode", pc.mode().label());
         w.writeEndElement();
+        w.writeEndElement();
+    }
+
+    /**
+     * What one judge did within a criterion. The errors and the failed
+     * trials are written as the producer retained them — the engine caps
+     * both lists — with the counts beyond the cap.
+     */
+    private void writeJudge(XMLStreamWriter w, JudgeActivity judge) throws XMLStreamException {
+        w.writeStartElement("judge");
+        w.writeAttribute("name", judge.judge());
+        w.writeAttribute("fingerprint", judge.fingerprint());
+        w.writeAttribute("passed", Integer.toString(judge.passed()));
+        w.writeAttribute("failed", Integer.toString(judge.failed()));
+        w.writeAttribute("cannot-judge", Integer.toString(judge.cannotJudge()));
+        w.writeAttribute("undelivered", Integer.toString(judge.undelivered()));
+        w.writeAttribute("skipped", Integer.toString(judge.skipped()));
+        if (judge.retrying()) {
+            w.writeAttribute("retries", Integer.toString(judge.retries()));
+        }
+        if (judge.errorsElided() > 0) {
+            w.writeAttribute("errors-elided", Integer.toString(judge.errorsElided()));
+        }
+        if (judge.failedElided() > 0) {
+            w.writeAttribute("failed-elided", Integer.toString(judge.failedElided()));
+        }
+        for (Map.Entry<DeliveryCause, Integer> cause : judge.undeliveredByCause().entrySet()) {
+            w.writeStartElement("undelivered");
+            w.writeAttribute("cause", cause.getKey().token());
+            w.writeAttribute("count", Integer.toString(cause.getValue()));
+            w.writeEndElement();
+        }
+        for (JudgeActivity.Error error : judge.errors()) {
+            w.writeStartElement("error");
+            w.writeAttribute("trial", Integer.toString(error.trial()));
+            if (error.status().isPresent()) {
+                w.writeAttribute("status", Integer.toString(error.status().getAsInt()));
+            }
+            w.writeAttribute("message", error.message());
+            w.writeEndElement();
+        }
+        for (JudgeActivity.FailedTrial failed : judge.failedTrials()) {
+            w.writeStartElement("failed-trial");
+            w.writeAttribute("trial", Integer.toString(failed.trial()));
+            w.writeAttribute("input-index", Integer.toString(failed.inputIndex()));
+            w.writeStartElement("reasoning");
+            w.writeCharacters(failed.reasoning());
+            w.writeEndElement();
+            w.writeEndElement();
+        }
         w.writeEndElement();
     }
 
@@ -338,8 +453,9 @@ public final class VerdictXmlWriter {
     }
 
     private void writeStatistics(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
-        if (!v.hasInferentialCriterion()) {
-            // <statistics> describes inferential criteria only.
+        if (!v.hasInferentialCriterion() || describedRowHasUndecidedTrials(v)) {
+            // <statistics> describes inferential criteria only, and never
+            // one whose undecided trials leave no single count to describe.
             return;
         }
         StatisticalAnalysis stats = v.statistics();
@@ -367,6 +483,13 @@ public final class VerdictXmlWriter {
         w.writeEndElement();
     }
 
+    private static boolean describedRowHasUndecidedTrials(ProbabilisticTestVerdict v) {
+        return v.perCriterion()
+                .flatMap(PerCriterionStructure::firstInferential)
+                .filter(row -> row.undecided() > 0)
+                .isPresent();
+    }
+
     private void writeBaseline(XMLStreamWriter w, BaselineSummary b) throws XMLStreamException {
         w.writeStartElement("baseline");
         w.writeAttribute("source-file", b.sourceFile());
@@ -390,7 +513,9 @@ public final class VerdictXmlWriter {
         w.writeEndElement();
     }
 
-    private void writeCost(XMLStreamWriter w, CostSummary cost, ExecutionSummary exec) throws XMLStreamException {
+    private void writeCost(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
+        CostSummary cost = v.cost();
+        ExecutionSummary exec = v.execution();
         w.writeStartElement("cost");
         w.writeAttribute("total-time-ms", Long.toString(exec.elapsedMs()));
         w.writeAttribute("total-tokens", Long.toString(cost.methodTokensConsumed()));
@@ -400,7 +525,33 @@ public final class VerdictXmlWriter {
         long avgTokens = exec.samplesExecuted() > 0
                 ? cost.methodTokensConsumed() / exec.samplesExecuted() : 0;
         w.writeAttribute("avg-tokens-per-sample", Long.toString(avgTokens));
+        for (Map.Entry<String, Long> judge : judgeTokens(v).entrySet()) {
+            w.writeStartElement("tokens");
+            w.writeAttribute("caller", judge.getKey());
+            w.writeAttribute("kind", "judge");
+            w.writeAttribute("model", "unnamed");
+            w.writeAttribute("unsplit", Long.toString(judge.getValue()));
+            w.writeEndElement();
+        }
         w.writeEndElement();
+    }
+
+    /**
+     * The tokens each judge reported, by judge name in the order the
+     * criteria name them; a judge several criteria name is one caller.
+     */
+    private static Map<String, Long> judgeTokens(ProbabilisticTestVerdict v) {
+        Map<String, Long> tokens = new LinkedHashMap<>();
+        v.perCriterion().ifPresent(pc -> {
+            for (CriterionRow row : pc.criteria()) {
+                for (JudgeActivity judge : row.judges()) {
+                    if (judge.tokens() > 0) {
+                        tokens.merge(judge.judge(), judge.tokens(), Long::sum);
+                    }
+                }
+            }
+        });
+        return tokens;
     }
 
     private void writeProvenance(XMLStreamWriter w, SpecProvenance prov) throws XMLStreamException {
@@ -501,7 +652,7 @@ public final class VerdictXmlWriter {
 
     private void writeVerdictElement(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
         w.writeStartElement("verdict");
-        w.writeAttribute("value", v.punitVerdict().name());
+        w.writeAttribute("value", v.punitVerdict().orElseThrow().name());
         if (v.verdictReason() != null && !v.verdictReason().isEmpty()) {
             w.writeAttribute("reason", v.verdictReason());
         }
@@ -516,7 +667,7 @@ public final class VerdictXmlWriter {
     /**
      * Maps punit's termination reasons to verdict XML standard reasons.
      */
-    private static String mapTerminationReason(org.mavai.punit.verdict.TerminationReason reason) {
+    private static String mapTerminationReason(TerminationReason reason) {
         return switch (reason) {
             case COMPLETED, MAX_ITERATIONS, NO_IMPROVEMENT,
                  SCORE_THRESHOLD_REACHED -> "COMPLETED";
@@ -530,6 +681,7 @@ public final class VerdictXmlWriter {
                  OPTIMIZATION_TOKEN_BUDGET_EXHAUSTED -> "TOKEN_BUDGET_EXHAUSTED";
             case MUTATION_FAILURE, SCORING_FAILURE -> "COMPLETED";
             case CONFIGURATION_REFUSED -> "CONFIGURATION_REFUSED";
+            case JUDGE_DEFECT -> "JUDGE_DEFECT";
         };
     }
 
@@ -606,13 +758,13 @@ public final class VerdictXmlWriter {
 
     // ── ExpirationStatus mapping ─────────────────────────────────────────
 
-    private static String expirationStatusName(org.mavai.punit.verdict.ExpirationStatus status) {
+    private static String expirationStatusName(ExpirationStatus status) {
         return switch (status) {
-            case org.mavai.punit.verdict.ExpirationStatus.NoExpiration n -> "NO_EXPIRATION";
-            case org.mavai.punit.verdict.ExpirationStatus.Valid v -> "VALID";
-            case org.mavai.punit.verdict.ExpirationStatus.ExpiringSoon s -> "EXPIRING_SOON";
-            case org.mavai.punit.verdict.ExpirationStatus.ExpiringImminently i -> "EXPIRING_IMMINENTLY";
-            case org.mavai.punit.verdict.ExpirationStatus.Expired e -> "EXPIRED";
+            case ExpirationStatus.NoExpiration n -> "NO_EXPIRATION";
+            case ExpirationStatus.Valid v -> "VALID";
+            case ExpirationStatus.ExpiringSoon s -> "EXPIRING_SOON";
+            case ExpirationStatus.ExpiringImminently i -> "EXPIRING_IMMINENTLY";
+            case ExpirationStatus.Expired e -> "EXPIRED";
         };
     }
 }

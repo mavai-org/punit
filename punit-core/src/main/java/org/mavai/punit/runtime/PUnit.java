@@ -10,13 +10,18 @@ import java.util.function.Supplier;
 
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.criterion.CriterionPosture;
 import org.mavai.punit.api.spec.Spec;
+import org.mavai.punit.api.spec.SpecCriterionDeriver;
 import org.mavai.punit.api.spec.TypedSpec;
+import org.mavai.punit.internal.engine.explore.ExplorationsResolver;
+import org.mavai.punit.internal.engine.optimize.OptimizationsResolver;
 import org.mavai.punit.internal.runtime.BaselineEmitter;
 import org.mavai.punit.internal.runtime.BaselineProviderResolver;
 import org.mavai.punit.internal.runtime.EmpiricalTestComposer;
 import org.mavai.punit.internal.runtime.ExploreEmitter;
 import org.mavai.punit.internal.runtime.OptimizeEmitter;
+import org.mavai.punit.internal.runtime.StoppedRuns;
 import org.mavai.punit.internal.runtime.TestIdentityResolver;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.NoFactors;
@@ -386,6 +391,15 @@ public final class PUnit {
     }
 
     /**
+     * Drives a test. A run a judge's defect stops is recorded as it
+     * stood — its verdict record written with the reason it stopped and
+     * no verdict — before the defect surfaces to the caller.
+     */
+    private static EngineResult driveTest(ProbabilisticTest spec, String serviceContractId) {
+        return StoppedRuns.recorded(() -> drive(spec), serviceContractId);
+    }
+
+    /**
      * Drive a MEASURE experiment, persist its baseline artefact, and
      * render its normative judgements (when the contract declares
      * normative criteria). Returns the emission summary so a gating
@@ -405,13 +419,13 @@ public final class PUnit {
     private static void driveAndEmitExplore(Experiment experiment) {
         drive(experiment);
         ExploreEmitter.emit(experiment,
-                org.mavai.punit.internal.engine.explore.ExplorationsResolver.resolveDir());
+                ExplorationsResolver.resolveDir());
     }
 
     private static void driveAndEmitOptimize(Experiment experiment) {
         drive(experiment);
         OptimizeEmitter.emit(experiment,
-                org.mavai.punit.internal.engine.optimize.OptimizationsResolver.resolveDir());
+                OptimizationsResolver.resolveDir());
     }
 
     /**
@@ -970,7 +984,7 @@ public final class PUnit {
                     for (org.mavai.punit.api.criterion.Criterion<O> criterion
                             : serviceContract.effectiveCriteria()) {
                         if (criterion.posture().kind()
-                                == org.mavai.punit.api.criterion.CriterionPosture
+                                == CriterionPosture
                                         .Kind.STATISTICAL_CONTRACTUAL) {
                             return true;
                         }
@@ -1286,8 +1300,8 @@ public final class PUnit {
             // auto-derived list so the gates fire even with no
             // test-builder calls.
             if (requiredCriteria.isEmpty()) {
-                org.mavai.punit.api.spec.SpecCriterionDeriver deriver =
-                        org.mavai.punit.api.spec.SpecCriterionDeriver.lookup();
+                SpecCriterionDeriver deriver =
+                        SpecCriterionDeriver.lookup();
                 requiredCriteria.addAll(deriver.<OT>deriveAll(serviceContract.effectiveCriteria()
                         .stream()
                         .map(org.mavai.punit.api.criterion.Criterion::posture)
@@ -1317,7 +1331,7 @@ public final class PUnit {
             }
 
             List<String> warnings = preflightFeasibility(serviceContract, provider);
-            EngineResult result = drive(spec);
+            EngineResult result = driveTest(spec, serviceContractId);
             if (!(result instanceof ProbabilisticTestResult typed)) {
                 throw new IllegalStateException(
                         "Engine produced unexpected result type: " + result.getClass().getName());
@@ -1413,7 +1427,7 @@ public final class PUnit {
                 ServiceContract<FT, IT, OT> serviceContract) {
             Optional<String> contractRefOpt = serviceContract.effectiveCriteria().stream()
                     .map(org.mavai.punit.api.criterion.Criterion::posture)
-                    .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                    .map(CriterionPosture::contractRef)
                     .filter(Optional::isPresent)
                     .map(Optional::get)
                     .findFirst();
@@ -1543,7 +1557,7 @@ public final class PUnit {
             }
 
             List<String> warnings = preflightFeasibility(ctx);
-            EngineResult result = drive(spec);
+            EngineResult result = driveTest(spec, ctx.serviceContractId);
             if (!(result instanceof ProbabilisticTestResult typed)) {
                 throw new IllegalStateException(
                         "Engine produced unexpected result type: " + result.getClass().getName());
@@ -1606,7 +1620,7 @@ public final class PUnit {
                             raw, profile, declarations);
                     Optional<String> contractRef = serviceContract.effectiveCriteria().stream()
                             .map(org.mavai.punit.api.criterion.Criterion::posture)
-                            .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                            .map(CriterionPosture::contractRef)
                             .filter(Optional::isPresent)
                             .map(Optional::get)
                             .findFirst();

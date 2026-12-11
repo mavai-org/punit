@@ -2,20 +2,30 @@ package org.mavai.punit.api.spec;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Function;
 
+import org.mavai.punit.api.LatencyResult;
+import org.mavai.punit.api.PercentileKey;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.covariate.CovariateAlignment;
 import org.mavai.punit.api.covariate.CovariateProfile;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.Sampling;
 import org.mavai.punit.api.ServiceContract;
+import org.mavai.punit.api.criterion.CriterionPosture;
+import org.mavai.punit.statistics.DecisionRule;
+import org.mavai.punit.statistics.StatisticalDefaults;
 
 /**
  * A probabilistic test: runs a {@link Sampling} bound to a factor
@@ -179,15 +189,15 @@ public final class ProbabilisticTest implements Spec {
                     ? summary
                     : SampleSummary.from(List.of(), Duration.ZERO);
             FactorBundle factorBundle = FactorBundle.of(factors);
-            org.mavai.punit.api.ServiceContract<FT, IT, OT> contract =
+            ServiceContract<FT, IT, OT> contract =
                     sampling.serviceContractFactory().apply(factors);
             String serviceContractId = contract.id();
             // Per-methodology-criterion postures, keyed by criterion id —
             // threaded through the EvaluationContext so PassRate (and
             // future K-aware evaluators) can read each criterion's
             // commitment without re-resolving the contract.
-            java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> criterionPostures =
-                    new java.util.LinkedHashMap<>();
+            Map<String, CriterionPosture> criterionPostures =
+                    new LinkedHashMap<>();
             for (org.mavai.punit.api.criterion.Criterion<OT> c : contract.effectiveCriteria()) {
                 criterionPostures.put(c.id(), c.posture());
             }
@@ -204,7 +214,7 @@ public final class ProbabilisticTest implements Spec {
             // accumulates the same notes; recording per-criterion would
             // produce N copies of every reason. The notes describe the
             // baseline file's misalignment, not any one criterion's.
-            java.util.LinkedHashSet<String> warnings = new java.util.LinkedHashSet<>();
+            LinkedHashSet<String> warnings = new LinkedHashSet<>();
             // The matched baseline's covariate profile. All empirical
             // criteria that resolve a baseline for the same
             // (serviceContractId, factorsFingerprint) tuple resolve the same
@@ -249,7 +259,7 @@ public final class ProbabilisticTest implements Spec {
             // but is decided by the latency rules, not as a pass rate.
             List<CriterionSampleCounts> functionalCounts = s.criterionSampleCounts().stream()
                     .filter(c -> {
-                        org.mavai.punit.api.criterion.CriterionPosture p =
+                        CriterionPosture p =
                                 criterionPostures.get(c.criterionId());
                         return p == null || !p.isLatency();
                     })
@@ -282,7 +292,7 @@ public final class ProbabilisticTest implements Spec {
             // refs travel alongside on each EvaluatedCriterion's result
             // detail map.
             Optional<String> contractRefFromContract = criterionPostures.values().stream()
-                    .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                    .map(CriterionPosture::contractRef)
                     .filter(Optional::isPresent)
                     .map(Optional::get)
                     .findFirst();
@@ -298,7 +308,56 @@ public final class ProbabilisticTest implements Spec {
                     perCriterionEvaluation,
                     Optional.of(PostconditionStandings.from(s, contract.effectiveCriteria())),
                     composition,
-                    List.of());
+                    List.of(),
+                    Judging.of(s, contract.effectiveCriteria()));
+        }
+
+        /**
+         * A run a judge's defect stopped is recorded as it stood: every
+         * criterion's counts, what its judges did and why it stopped.
+         * Nothing is decided.
+         */
+        @Override
+        public Optional<StoppedRun> stoppedRun(SampleSummary<OT> soFar, JudgeStop stop) {
+            ServiceContract<FT, IT, OT> contract = sampling.serviceContractFactory().apply(factors);
+            Map<String, CriterionPosture> postures = new LinkedHashMap<>();
+            for (org.mavai.punit.api.criterion.Criterion<OT> c : contract.effectiveCriteria()) {
+                postures.put(c.id(), c.posture());
+            }
+            List<EvaluatedCriterion> evaluated = new ArrayList<>();
+            for (Registered<OT> entry : registered) {
+                entry.criterion().stoppedRecord(postures).ifPresent(
+                        result -> evaluated.add(new EvaluatedCriterion(result, entry.role())));
+            }
+            List<CriterionSampleCounts> functionalCounts = soFar.criterionSampleCounts().stream()
+                    .filter(c -> !postures.containsKey(c.criterionId())
+                            || !postures.get(c.criterionId()).isLatency())
+                    .toList();
+            // The sample the run stopped on was begun but not completed.
+            int samplesBegun = soFar.total() + 1;
+            EngineRunSummary engineSummary = new EngineRunSummary(
+                    sampling.samples(),
+                    samplesBegun,
+                    soFar.successes(),
+                    soFar.failures(),
+                    soFar.elapsed().toMillis(),
+                    soFar.tokensConsumed(),
+                    soFar.failuresDropped(),
+                    soFar.latencyResult(),
+                    TerminationReason.JUDGE_DEFECT,
+                    StatisticalDefaults.DEFAULT_CONFIDENCE,
+                    Optional.empty(),
+                    soFar.passingLatencyResult());
+            return Optional.of(new StoppedRun(
+                    FactorBundle.of(factors), intent,
+                    postures.values().stream()
+                            .map(CriterionPosture::contractRef)
+                            .flatMap(Optional::stream)
+                            .findFirst(),
+                    engineSummary, functionalCounts, evaluated,
+                    PostconditionStandings.from(soFar, contract.effectiveCriteria()),
+                    Judging.of(soFar, contract.effectiveCriteria()).stoppedBy(stop),
+                    stop));
         }
 
         /**
@@ -322,7 +381,7 @@ public final class ProbabilisticTest implements Spec {
                     continue;
                 }
                 Object decisions = ec.result().detail().get("decisionsByCriterion");
-                if (decisions instanceof java.util.Map<?, ?> byCriterion
+                if (decisions instanceof Map<?, ?> byCriterion
                         && !perCriterion.perCriterionVerdicts().isEmpty()) {
                     for (PerCriterionVerdict row : perCriterion.perCriterionVerdicts()) {
                         criteria.add(decided(row.criterionId(), row.verdict(),
@@ -338,9 +397,9 @@ public final class ProbabilisticTest implements Spec {
                 if (ec.role() != CriterionRole.REQUIRED) {
                     continue;
                 }
-                java.util.Map<String, Object> detail = ec.result().detail();
+                Map<String, Object> detail = ec.result().detail();
                 boolean any = false;
-                for (org.mavai.punit.api.PercentileKey key : org.mavai.punit.api.PercentileKey.values()) {
+                for (PercentileKey key : PercentileKey.values()) {
                     Object v = detail.get("verdict." + key.detailKey());
                     if (v instanceof String name) {
                         constraints.add(decided(key.detailKey(), Verdict.valueOf(name), detail,
@@ -366,12 +425,12 @@ public final class ProbabilisticTest implements Spec {
          */
         private static VerdictComposition.Decided decided(
                 String id, Verdict verdict, Object detail, String suffix) {
-            if (!(detail instanceof java.util.Map<?, ?> map)) {
+            if (!(detail instanceof Map<?, ?> map)) {
                 return new VerdictComposition.Decided(id, verdict);
             }
-            Optional<org.mavai.punit.statistics.DecisionRule> rule =
+            Optional<DecisionRule> rule =
                     map.get("decisionRule" + suffix) instanceof String ruleId
-                            ? org.mavai.punit.statistics.DecisionRule.fromId(ruleId)
+                            ? DecisionRule.fromId(ruleId)
                             : Optional.empty();
             OptionalDouble alpha = map.get("alpha") instanceof Number n
                     ? OptionalDouble.of(n.doubleValue())
@@ -450,9 +509,9 @@ public final class ProbabilisticTest implements Spec {
                 String serviceContractId,
                 String testInputsIdentity,
                 Optional<String> baselineInputsIdentity,
-                java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> criterionPostures,
+                Map<String, CriterionPosture> criterionPostures,
                 BaselineProvider provider,
-                java.util.Set<String> warnings,
+                Set<String> warnings,
                 BaselineLookupCapture capture) {
             TestIntent testIntent = this.intent;
             Criterion raw = criterion;
@@ -479,7 +538,7 @@ public final class ProbabilisticTest implements Spec {
                     return baselineInputsIdentity;
                 }
                 @Override
-                public java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> criterionPostures() {
+                public Map<String, CriterionPosture> criterionPostures() {
                     return criterionPostures;
                 }
                 @Override public TestIntent intent() { return testIntent; }
@@ -499,10 +558,10 @@ public final class ProbabilisticTest implements Spec {
         public Optional<EngineResult> refusal(BaselineProvider provider, int plannedSamples) {
             Objects.requireNonNull(provider, "provider");
             FactorBundle factorBundle = FactorBundle.of(factors);
-            org.mavai.punit.api.ServiceContract<FT, IT, OT> contract =
+            ServiceContract<FT, IT, OT> contract =
                     sampling.serviceContractFactory().apply(factors);
-            java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> postures =
-                    new java.util.LinkedHashMap<>();
+            Map<String, CriterionPosture> postures =
+                    new LinkedHashMap<>();
             for (org.mavai.punit.api.criterion.Criterion<OT> c : contract.effectiveCriteria()) {
                 postures.put(c.id(), c.posture());
             }
@@ -518,19 +577,19 @@ public final class ProbabilisticTest implements Spec {
                 return Optional.empty();
             }
             List<ConfigurationRefusal> ordered = refusals.stream()
-                    .sorted(java.util.Comparator.comparing(ConfigurationRefusal::code))
+                    .sorted(Comparator.comparing(ConfigurationRefusal::code))
                     .toList();
             Optional<String> contractRef = postures.values().stream()
-                    .map(org.mavai.punit.api.criterion.CriterionPosture::contractRef)
+                    .map(CriterionPosture::contractRef)
                     .flatMap(Optional::stream)
                     .findFirst();
             EngineRunSummary refusedSummary = new EngineRunSummary(
                     plannedSamples, 0, 0, 0, 0L, 0L, 0,
-                    org.mavai.punit.api.LatencyResult.empty(),
+                    LatencyResult.empty(),
                     TerminationReason.CONFIGURATION_REFUSED,
-                    org.mavai.punit.statistics.StatisticalDefaults.DEFAULT_CONFIDENCE,
+                    StatisticalDefaults.DEFAULT_CONFIDENCE,
                     Optional.empty(),
-                    org.mavai.punit.api.LatencyResult.empty());
+                    LatencyResult.empty());
             return Optional.of(ProbabilisticTestResult.refused(
                     factorBundle, intent, List.of(), contractRef, refusedSummary, ordered));
         }
@@ -540,7 +599,7 @@ public final class ProbabilisticTest implements Spec {
                 Criterion<OT, ?> criterion,
                 String serviceContractId,
                 FactorBundle factorBundle,
-                java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture> postures,
+                Map<String, CriterionPosture> postures,
                 int plannedSamples,
                 BaselineProvider provider) {
             Optional<? extends BaselineStatistics> baseline = criterion.isEmpirical()
@@ -552,7 +611,7 @@ public final class ProbabilisticTest implements Spec {
                 @Override public int plannedSamples() { return plannedSamples; }
                 @Override public TestIntent intent() { return testIntent; }
                 @Override
-                public java.util.Map<String, org.mavai.punit.api.criterion.CriterionPosture>
+                public Map<String, CriterionPosture>
                         criterionPostures() {
                     return postures;
                 }
@@ -594,7 +653,7 @@ public final class ProbabilisticTest implements Spec {
                     // the guaranteed-success count must be derived under the
                     // same rule the criterion applies at evaluate time.
                     double confidence = entry.criterion().earlyTerminationConfidence()
-                            .orElse(org.mavai.punit.statistics.StatisticalDefaults
+                            .orElse(StatisticalDefaults
                                     .DEFAULT_CONFIDENCE);
                     return Optional.of(new EarlyTerminationContext(
                             threshold.getAsDouble(), confidence, successStopAllowed, intent));
@@ -705,7 +764,7 @@ public final class ProbabilisticTest implements Spec {
     private static <FT, IT, OT> void autoInjectFromContract(
             Sampling<FT, IT, OT> sampling, FT factors, List<Registered<OT>> registered) {
         ServiceContract<FT, IT, OT> probe = sampling.serviceContractFactory().apply(factors);
-        List<org.mavai.punit.api.criterion.CriterionPosture> postures = probe.effectiveCriteria()
+        List<CriterionPosture> postures = probe.effectiveCriteria()
                 .stream()
                 .map(org.mavai.punit.api.criterion.Criterion::posture)
                 .toList();

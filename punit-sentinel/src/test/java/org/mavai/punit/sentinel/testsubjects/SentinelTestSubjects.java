@@ -100,7 +100,7 @@ public final class SentinelTestSubjects {
                         TerminationReason.COMPLETED, Optional.empty()),
                 Map.of(),
                 junitPassed,
-                junitPassed ? PUnitVerdict.PASS : PUnitVerdict.FAIL,
+                Optional.of(junitPassed ? PUnitVerdict.PASS : PUnitVerdict.FAIL),
                 "stub");
     }
 }

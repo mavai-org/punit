@@ -1,10 +1,14 @@
 package org.mavai.punit.api;
 
-import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.criterion.InputCheck;
+import org.mavai.punit.api.criterion.RubricSource;
 import org.mavai.punit.api.criterion.ValueMatcher;
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A named predicate over a single sample's produced value. A
@@ -62,7 +66,8 @@ import org.mavai.punit.api.criterion.ValueMatcher;
  * @param <T> the type the postcondition evaluates
  */
 // mavai-ref: JVI-K90P6S1 — do not remove (resolves in mavai-orchestrator)
-public sealed interface Postcondition<T> permits Postcondition.Leaf, Postcondition.Matching {
+public sealed interface Postcondition<T> permits Postcondition.Leaf, Postcondition.Matching,
+        Postcondition.InputAware, Postcondition.Judged {
 
     /** Human-readable description; non-blank. */
     String description();
@@ -76,26 +81,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      */
     boolean required();
 
-    /**
-     * Evaluate this postcondition and return one summary result.
-     *
-     * <p>This signature is well-defined for the {@link Leaf} variant,
-     * whose predicate sees the produced value alone. The {@link Matching}
-     * variant requires both an expected and an actual value, and so
-     * throws on this method — callers in the engine pattern-match on
-     * the variant and route to {@link Matching#match(Object, Object)}
-     * directly.
-     */
-    PostconditionResult evaluate(T value);
-
-    /**
-     * Evaluate this postcondition and return every contributing
-     * result. For a {@link Leaf} this is a singleton list. For a
-     * {@link Matching} this is undefined without an expected value
-     * — see {@link #evaluate(Object)}.
-     */
-    List<PostconditionResult> evaluateAll(T value);
-
     // ── Authoring entry point ───────────────────────────────────────
 
     /**
@@ -106,7 +91,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      * postcondition's result per sample; whether a failure becomes
      * an assertion failure is decided later by the test, not here.
      */
-    static <T> Postcondition<T> ensure(String description, PostconditionCheck<T> check) {
+    static <T> Leaf<T> ensure(String description, PostconditionCheck<T> check) {
         return new Leaf<>(description, check);
     }
 
@@ -129,7 +114,11 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             this(description, check, true);
         }
 
-        @Override
+        /**
+         * Evaluate the check against the value. A {@link RuntimeException}
+         * from the check is folded into a failed result carrying the
+         * exception's message.
+         */
         public PostconditionResult evaluate(T value) {
             Outcome<Void> result;
             try {
@@ -146,10 +135,6 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             };
         }
 
-        @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
-        }
     }
 
     /**
@@ -162,11 +147,8 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
      * on the criterion builder; the expected value is sourced at
      * sample time from the input's {@link Expected#expected()}.
      *
-     * <p>This variant cannot be evaluated through the value-only
-     * {@link #evaluate(Object)} method on the sealed interface — the
-     * engine pattern-matches on the variant and calls
-     * {@link #match(Object, Object)} directly. The interface-method
-     * implementation throws to surface engine-side misuse.
+     * <p>A criterion evaluates it through {@link #match(Object, Object)},
+     * with the expected value of the trial.
      */
     record Matching<T>(String description, ValueMatcher<T> matcher, boolean required)
             implements Postcondition<T> {
@@ -212,20 +194,110 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
             };
         }
 
-        @Override
-        public PostconditionResult evaluate(T value) {
-            throw new IllegalStateException(
-                    "Matching postcondition '" + description
-                            + "' requires an expected value; the engine must "
-                            + "pattern-match on the Postcondition variant and "
-                            + "route Matching through Matching.match(expected, actual). "
-                            + "Reaching Postcondition.evaluate(value) on a Matching "
-                            + "variant indicates an engine-side defect.");
+    }
+
+    /**
+     * A deterministic check that sees the trial's input as well as the
+     * value under check. Its criterion evaluates it with the input of
+     * the trial.
+     *
+     * @param description human-readable description of the check
+     * @param check the check over an input and a value
+     * @param required whether the check is required
+     */
+    record InputAware<T>(String description, InputCheck<T> check, boolean required)
+            implements Postcondition<T> {
+
+        public InputAware {
+            Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(check, "check");
+            if (description.isBlank()) {
+                throw new IllegalArgumentException("description must not be blank");
+            }
+        }
+
+    }
+
+    /**
+     * A check put to a {@link Judge}. Its criterion asks the judge for
+     * each trial, and does not ask at all for a trial that has already
+     * failed the criterion.
+     *
+     * <p>A judged check with a rubric source applies only to the inputs
+     * the source yields a rubric for.
+     */
+    final class Judged<T> implements Postcondition<T> {
+
+        private final Judge judge;
+        private final Function<T, String> response;
+        private final Optional<RubricSource> rubric;
+        private final boolean required;
+
+        private Judged(Judge judge, Function<T, String> response,
+                Optional<RubricSource> rubric, boolean required) {
+            this.judge = Objects.requireNonNull(judge, "judge");
+            this.response = Objects.requireNonNull(response, "response");
+            this.rubric = Objects.requireNonNull(rubric, "rubric");
+            this.required = required;
+        }
+
+        /**
+         * A judged check with no rubric.
+         *
+         * @param judge the judge to ask
+         * @param response the part of the value under check the judge
+         *     is sent, as text
+         */
+        public static <T> Judged<T> by(Judge judge, Function<T, String> response) {
+            return new Judged<>(judge, response, Optional.empty(), true);
+        }
+
+        /**
+         * A judged check whose rubric comes from the input. The judge is
+         * asked only for the inputs that have one.
+         */
+        public static <T> Judged<T> by(Judge judge, Function<T, String> response,
+                RubricSource rubric) {
+            return new Judged<>(judge, response,
+                    Optional.of(Objects.requireNonNull(rubric, "rubric")), true);
+        }
+
+        /**
+         * A judged check with every part stated, as the criterion
+         * builders make it.
+         *
+         * @param rubric where the rubric comes from; empty when the
+         *     judge takes none
+         * @param required whether the check is required
+         */
+        public static <T> Judged<T> of(Judge judge, Function<T, String> response,
+                Optional<RubricSource> rubric, boolean required) {
+            return new Judged<>(judge, response, rubric, required);
+        }
+
+        /** The judge this check is put to. */
+        public Judge judge() {
+            return judge;
+        }
+
+        /** The part of the value under check the judge is sent, as text. */
+        public Function<T, String> response() {
+            return response;
+        }
+
+        /** Where the judge's rubric comes from; empty when it takes none. */
+        public Optional<RubricSource> rubric() {
+            return rubric;
         }
 
         @Override
-        public List<PostconditionResult> evaluateAll(T value) {
-            return List.of(evaluate(value));
+        public String description() {
+            return "judged by " + judge.name();
+        }
+
+        @Override
+        public boolean required() {
+            return required;
         }
     }
 }

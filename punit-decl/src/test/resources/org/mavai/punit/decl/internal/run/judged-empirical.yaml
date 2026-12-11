@@ -1,0 +1,9 @@
+format: mavai-contract/1
+contract: judged-empirical
+service: echo-service
+criteria:
+  - name: on-topic
+    judge: mentions-aspirin
+inputs:
+  - "Can children take aspirin?"
+  - "Is aspirin safe with warfarin?"

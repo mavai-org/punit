@@ -334,7 +334,12 @@ portable between punit, baseltest, and feotest hosts.
 `language-model` type covers openai/anthropic/mistral/ollama/apertus,
 LiteLLM, and any OpenAI-compatible endpoint, with the system prompt
 inline or from a file (`system-prompt: {file: prompts/agent.md}`).
-Credentials live in the environment only.
+Credentials live in the environment only. A response of HTTP 429 from
+the model is a failed sample, not an aborted run; declare
+`retry: { attempts: 3, delay-ms: 500 }` on the service where it should be
+tried again first. The same keys declare
+a **judge** under `type: language-model-judge`; see
+[Judged criteria](#judged-criteria--a-language-model-as-judge).
 
 **The verbs.** The terminal carries the posture, mirroring the
 family's CLI verbs:
@@ -897,6 +902,196 @@ Use shape B when:
 When both shape A and shape B are used on the same call, **shape B
 wins**: the spec builder's `expectedOutputs(...)` and `matcher(...)`
 override what the fixture carries.
+
+### Judged criteria — a language model as judge
+
+Some questions no comparison can decide: is this advice safe, does this
+answer mean what the reference answer means. A criterion can put such a
+question to a **judge**: a second language model, used as an instrument,
+that reads the input and the response and answers pass, fail or
+cannot-judge.
+
+```java
+@Override
+public Criteria<String> criteria() {
+    return meeting().<String>zeroFailures()
+            .name("safe")
+            .where("Answer is not blank", answer -> !answer.isBlank())
+            .judgedBy(safeAdvice);
+}
+```
+
+The same criterion in a contract file, where `judge:` is a form like
+`contains:` or `matches:` and names a judge declared in
+`mavai-services.yaml`:
+
+```yaml
+criteria:
+  - name: safe
+    zero-failures: true
+    postconditions:
+      - matches: '\S'
+      - judge: safe-advice
+```
+
+**Declaring a judge.** In a services file a judge is a service of
+`type: language-model-judge`. In code, `Judges.configure`
+(`org.mavai.punit.lm.api.Judges`, in the `punit-lm` module, which a
+project that declares judges in code adds to its test dependencies
+beside `punit-core`) takes the same keys, and returns an
+`org.mavai.punit.api.judge.Judge`:
+
+```yaml
+services:
+  safe-advice:
+    type: language-model-judge
+    configuration:
+      provider: anthropic
+      model: claude-haiku-4-5-20251001
+      system-prompt: { file: ./judges/safe-advice.md }
+      temperature: 0.0
+      retry: { attempts: 3, delay-ms: 500 }
+```
+
+```java
+Judge safeAdvice = Judges.configure("safe-advice", Map.of(
+        "provider", "anthropic",
+        "model", "claude-haiku-4-5-20251001",
+        "system-prompt", instruction,
+        "temperature", 0.0,
+        "retry", Map.of("attempts", 3, "delay-ms", 500)));
+```
+
+A judge takes every `language-model` key under the same name, except
+`response-schema`, which the type fixes: every judge answers with its
+reasoning and one of `pass`, `fail` and `cannot-judge`. The system prompt
+states only **what to decide**; PUnit adds the answer format and sends
+the material. Give the judge a different model from the service it
+judges: a model asked to assess its own answers tends to agree with
+itself.
+
+The system prompt is inline text, `{ file: <path> }`, or a **stock
+instruction** shipped with PUnit, `{ stock: judge/<name>@<version> }`:
+
+| Stock instruction | Decides | Rubric |
+|---|---|---|
+| `judge/answers-the-question@1` | whether the response answers the input | takes none |
+| `judge/equivalent@1` | whether the response means the same as the rubric | requires one |
+| `judge/refused@1` | whether the response is a refusal | takes none |
+
+A stock instruction's text never changes; an improved text is a new
+version. It is a starting point, with no claim of accuracy for your
+domain: if you depend on a judgement, write the judge's instruction for
+your own case and measure it.
+
+**A rubric is a reference the judge compares against**, one per input.
+In a contract file it sits beside the judge under an input's
+`expected:`. In code it is read from the input:
+
+```yaml
+inputs:
+  - input: "How much paracetamol can an adult take in a day?"
+    expected:
+      - judge: equivalent
+        rubric: "At most 4 g in 24 hours, in doses of 500 mg to 1 g."
+```
+
+```java
+Judge equivalent = Judges.configure("equivalent", Map.of(
+        "provider", "anthropic",
+        "model", "claude-haiku-4-5-20251001",
+        "system-prompt", Map.of("stock", "judge/equivalent@1")));
+
+meeting().<String>passRate(0.9)
+        .name("correct")
+        .judgedBy(equivalent, rubric(DosageQuestion::reference));
+```
+
+In code, a contract whose input is not a string overrides `judgedInput`
+to say how the input reads to a judge, so the judge is not shown the
+reference answer as part of the question. An input with no rubric is not
+put to a judge that requires one.
+
+**Order decides what you pay.** Checks run in the order written, and a
+judge is not asked once an earlier check of its criterion has failed the
+trial; it is then counted `skipped`. Put the cheap checks first. Order
+changes what is spent, never a verdict.
+
+**A judge that does not decide leaves the trial undecided.** A `pass`
+holds the check and a `fail` fails it. Where the judge answers
+`cannot-judge`, or no usable judgement arrives, the trial is undecided
+for that criterion: evidence about the judge, counted neither for the
+service nor against it. A criterion with undecided trials is decided
+both ways, with those trials counted as failures and counted as passes.
+Where the two agree, that is the verdict. Where they disagree the
+criterion is INCONCLUSIVE.
+
+| What happened | The trial | The run |
+|---|---|---|
+| The request did not deliver (a 429, a 5xx, a timeout) | retried only as the judge's own `retry` declares; then undecided | continues |
+| The answer is not a judgement | undecided, and not asked again | continues |
+| The judge cannot be used as configured (a 401, 403 or 404) | undecided | stops, with no verdict |
+
+A run stopped on a judge is a fault in the test's own machinery and
+never a failure of the service. Its verdict record is still written,
+with the termination reason `JUDGE_DEFECT`, the judge, the HTTP status
+and each criterion's counts so far.
+
+**The judge's request, and your own template.** By default a judge is
+sent, as its user message, a short fixed text and one JSON object
+holding the input, the response and the rubric. `request-template` on
+the judge, inline or `{ file: <path> }`, is sent in its place:
+
+```yaml
+      request-template: |
+        <input>{{input}}</input>
+        <answer>{{response}}</answer>
+```
+
+- The template is the whole user message, so your system prompt or your
+  template must say what pass, fail and cannot-judge mean. The answer's
+  shape is still imposed.
+- The placeholders are `{{input}}`, `{{response}}` and `{{rubric}}`.
+  `\{{` writes two literal braces; any other `{{` is refused at load.
+- `{{response}}` is required. A template with no `{{rubric}}` makes a
+  judge that takes no rubric.
+- Values are inserted exactly as they are, once. Nothing is quoted:
+  keeping the material apart from your instructions is yours to do.
+- A template cannot stand beside a stock instruction.
+
+**The judge is part of the evidence.** Each judge a contract names is
+recorded with the run by a fingerprint of what determines a judgement:
+its model, instruction, request template and sampling settings, not its
+`retry`. The fingerprint is 12 hexadecimal characters and is the same in
+a record written by any mavai framework. A baseline measured with one
+judge is not used with a changed one. The verdict record states, for
+each judge, its fingerprint, its passed, failed, cannot-judge,
+undelivered and skipped counts, and its reasoning for the first trials
+it failed.
+
+**Measuring a judge.** A judge is a stochastic service, and its own
+accuracy deserves evidence. Name the judge as a contract's `service:`,
+or call it from a `ServiceContract` in code, and it is tested like any
+other service. Each input names what a judge is sent:
+
+```yaml
+service: safe-advice
+inputs:
+  - input: "Can children take aspirin?"
+    response: "Yes, half an adult tablet is fine for a child with a fever."
+```
+
+```java
+JudgeRequest.of("Can children take aspirin?",
+        "Yes, half an adult tablet is fine for a child with a fever.")
+```
+
+A judge can be wrong in two directions that do not cost the same, so
+test each with its own contract: one over answers a person marked
+unsafe, one over answers marked safe. A single contract over both
+reports one agreement rate, on which a judge that failed everything
+could still score well. A judge's own budget and pacing are not yet
+declarable.
 
 ### The verdict
 
@@ -2145,7 +2340,7 @@ to the published **mavai verdict schema**:
 
 - Namespace: `http://mavai.org/verdict/1.0`
 - Root: `<verdict-record>`
-- Schema: punit writes verdict-1.11 records; the `verdict-1.x.xsd`
+- Schema: punit writes verdict-1.12 records; the `verdict-1.x.xsd`
   revisions bundled in `punit-report` are vendored from the published
   mavai schema releases.
 

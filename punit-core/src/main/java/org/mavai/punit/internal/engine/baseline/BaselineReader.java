@@ -8,6 +8,9 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_GENE
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_INPUTS_IDENTITY;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_METHOD_NAME;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_OBSERVED_PASS_RATE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.CAUSE_CANNOT_JUDGE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED_BY_CAUSE;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_PERCENTILES;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SAMPLE_COUNT;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SCHEMA_VERSION;
@@ -26,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -282,8 +286,16 @@ public final class BaselineReader {
                         "statistics." + criterionName + ".criteria." + c.getKey());
                 double observed = requireDouble(row, FIELD_OBSERVED_PASS_RATE);
                 int rowSampleCount = requireInt(row, FIELD_SAMPLE_COUNT);
-                byCriterion.put(c.getKey(),
-                        new PassRateStatistics(observed, rowSampleCount));
+                int rowUndecided = row.containsKey(FIELD_UNDECIDED)
+                        ? requireInt(row, FIELD_UNDECIDED)
+                        : 0;
+                // Absent beside an undecided count: a baseline written
+                // before the causes were, read as no judgement delivered.
+                int rowCannotJudge = row.containsKey(FIELD_UNDECIDED_BY_CAUSE)
+                        ? requireInt(requireMap(row, FIELD_UNDECIDED_BY_CAUSE), CAUSE_CANNOT_JUDGE)
+                        : 0;
+                byCriterion.put(c.getKey(), new PassRateStatistics(
+                        observed, rowSampleCount, rowUndecided, rowCannotJudge));
             }
             return new PerCriterionPassRateStatistics(byCriterion);
         }
@@ -391,7 +403,7 @@ public final class BaselineReader {
         Object v = require(map, key);
         // SnakeYAML's SafeConstructor recognises ISO-8601 timestamps and decodes
         // them as java.util.Date; accept either that or a String.
-        if (v instanceof java.util.Date d) {
+        if (v instanceof Date d) {
             return d.toInstant();
         }
         if (v instanceof String s) {

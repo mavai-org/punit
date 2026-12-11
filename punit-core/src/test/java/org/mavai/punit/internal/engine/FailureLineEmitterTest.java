@@ -110,7 +110,7 @@ class FailureLineEmitterTest {
             + "preserves the one-line invariant for downstream tools")
     void collapsesEmbeddedNewlines() {
         Outcome<Object> failure = Outcome.fail("multi", "line one\nline two\rline three");
-        PostconditionResult result = new PostconditionResult("multi-line clause", failure);
+        PostconditionResult result = new PostconditionResult.Checked("multi-line clause", failure, true);
         SampleClassification classification = SampleClassification.from(
                 List.of(result),
                 Optional.empty(),

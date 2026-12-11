@@ -1,19 +1,31 @@
 package org.mavai.punit.decl.internal.run;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.ServiceLoader;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.NoFactors;
+import org.mavai.punit.api.PercentileKey;
 import org.mavai.punit.api.Sampling;
 import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.TokenTracker;
+import org.mavai.punit.api.covariate.Covariate;
+import org.mavai.punit.api.covariate.CovariateCategory;
 import org.mavai.punit.api.criterion.Criteria;
+import org.mavai.punit.api.criterion.LatencyCriterion;
+import org.mavai.punit.api.spec.FactorsStepper;
+import org.mavai.punit.api.spec.Scorer;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.DeclaredIntent;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
+import org.mavai.punit.decl.internal.model.OptimizationDeclaration;
+import org.mavai.punit.decl.spi.ConfiguredService;
+import org.mavai.punit.decl.spi.ServiceType;
+import org.mavai.punit.decl.spi.StepperProvider;
 import org.mavai.punit.runtime.PUnit.Declared;
 import org.mavai.punit.runtime.PUnit;
 
@@ -36,7 +48,7 @@ public final class DeclaredRun implements Declared {
     private java.nio.file.Path servicesFile;
     private Double power;
     private Double tolerateBare;
-    private final java.util.Map<String, Double> tolerateNamed = new java.util.LinkedHashMap<>();
+    private final Map<String, Double> tolerateNamed = new LinkedHashMap<>();
 
     public DeclaredRun(Class<?> caller, String methodName, String explicitName) {
         this.caller = caller;
@@ -159,6 +171,7 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.EXPLORE);
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
         if (!services.isDefined(declaration.service())) {
             if (registry.hasBinding(declaration.service())) {
                 throw new ContractConfigurationException(
@@ -174,11 +187,12 @@ public final class DeclaredRun implements Declared {
         }
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         List<Map<String, Object>> grid = services.explorationGrid(declaration.service());
         int perConfig = exploreBudget(declaration);
@@ -189,8 +203,8 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
-                                services, covariateFeed, configuration, inputs, true))
+                                declaration, criteria,
+                                services, identityFeed, configuration, inputs, true))
                         .inputs(inputs)
                         .samples(perConfig)
                         .build();
@@ -227,27 +241,28 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.STRICT);
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
         if (!services.isDefined(declaration.service())) {
             throw new ContractConfigurationException(
                     "service '" + declaration.service() + "' has no mavai-services.yaml "
                             + "definition — an optimize run consumes the definition's "
                             + "`optimizations:` entries");
         }
-        List<org.mavai.punit.decl.internal.model.OptimizationDeclaration> entries =
+        List<OptimizationDeclaration> entries =
                 services.optimizations(declaration.service());
         if (entries.isEmpty()) {
             throw new ContractConfigurationException(
                     "service '" + declaration.service() + "' declares no `optimizations:` "
                             + "entries — add one to its mavai-services.yaml definition");
         }
-        org.mavai.punit.decl.internal.model.OptimizationDeclaration entry;
+        OptimizationDeclaration entry;
         if (id == null) {
             if (entries.size() > 1) {
                 throw new ContractConfigurationException(
                         "service '" + declaration.service() + "' declares "
                                 + entries.size() + " optimizations — name one: "
                                 + entries.stream()
-                                        .map(org.mavai.punit.decl.internal.model.OptimizationDeclaration::id)
+                                        .map(OptimizationDeclaration::id)
                                         .reduce((a, b) -> a + ", " + b).orElse(""));
             }
             entry = entries.get(0);
@@ -256,23 +271,24 @@ public final class DeclaredRun implements Declared {
                     .orElseThrow(() -> new ContractConfigurationException(
                             "no optimization '" + id + "' on service '" + declaration.service()
                                     + "' — declared: " + entries.stream()
-                                            .map(org.mavai.punit.decl.internal.model.OptimizationDeclaration::id)
+                                            .map(OptimizationDeclaration::id)
                                             .reduce((a, b) -> a + ", " + b).orElse("none")));
         }
 
-        org.mavai.punit.api.spec.FactorsStepper<Map<String, Object>> typedStepper =
+        FactorsStepper<Map<String, Object>> typedStepper =
                 resolveStepper(entry, registry);
-        org.mavai.punit.api.spec.Scorer scorer = registry.resolveScorer(entry.scorer());
+        Scorer scorer = registry.resolveScorer(entry.scorer());
 
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, Map.of(), null, registry);
+                declaration, views, Map.of(), null, registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
-        Map<String, Object> initial = new java.util.LinkedHashMap<>(
+        Map<String, Object> initial = new LinkedHashMap<>(
                 services.baselineConfiguration(declaration.service()));
         initial.putAll(entry.initial());
         // Validate iteration 0's configuration at load.
@@ -285,8 +301,8 @@ public final class DeclaredRun implements Declared {
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
-                                declaration, criteria, currentInput,
-                                services, covariateFeed, configuration, inputs, false))
+                                declaration, criteria,
+                                services, identityFeed, configuration, inputs, false))
                         .inputs(inputs)
                         .samples(perIteration)
                         .build();
@@ -301,7 +317,7 @@ public final class DeclaredRun implements Declared {
                 .maxIterations(entry.maxIterations())
                 .experimentId(entry.id());
         builder = entry.objective()
-                        == org.mavai.punit.decl.internal.model.OptimizationDeclaration.Objective.MINIMIZE
+                        == OptimizationDeclaration.Objective.MINIMIZE
                 ? builder.minimize(scorer)
                 : builder.maximize(scorer);
         builder = entry.noImprovementWindow() != null
@@ -318,15 +334,15 @@ public final class DeclaredRun implements Declared {
      * factory's parameter list is the schema. Built-in names are
      * unshadowable, mirroring the service-type registry.
      */
-    private org.mavai.punit.api.spec.FactorsStepper<Map<String, Object>> resolveStepper(
-            org.mavai.punit.decl.internal.model.OptimizationDeclaration entry,
+    private FactorsStepper<Map<String, Object>> resolveStepper(
+            OptimizationDeclaration entry,
             BindingsRegistry registry) {
-        Map<String, org.mavai.punit.decl.spi.StepperProvider> builtIns =
-                new java.util.LinkedHashMap<>();
-        for (org.mavai.punit.decl.spi.StepperProvider provider
-                : java.util.ServiceLoader.load(
-                        org.mavai.punit.decl.spi.StepperProvider.class,
-                        org.mavai.punit.decl.spi.StepperProvider.class.getClassLoader())) {
+        Map<String, StepperProvider> builtIns =
+                new LinkedHashMap<>();
+        for (StepperProvider provider
+                : ServiceLoader.load(
+                        StepperProvider.class,
+                        StepperProvider.class.getClassLoader())) {
             builtIns.put(provider.name(), provider);
         }
         for (String name : builtIns.keySet()) {
@@ -338,7 +354,7 @@ public final class DeclaredRun implements Declared {
                                 + "stepper names cannot be re-registered");
             }
         }
-        org.mavai.punit.decl.spi.StepperProvider builtIn = builtIns.get(entry.stepper());
+        StepperProvider builtIn = builtIns.get(entry.stepper());
         if (builtIn != null) {
             return builtIn.create(entry.stepperConfig());
         }
@@ -348,15 +364,15 @@ public final class DeclaredRun implements Declared {
                 "optimization '" + entry.id() + "'", entry.stepper(), stepperFactory,
                 entry.stepperConfig());
         Object stepper = registry.invoke(stepperFactory, stepperArguments);
-        if (!(stepper instanceof org.mavai.punit.api.spec.FactorsStepper)) {
+        if (!(stepper instanceof FactorsStepper)) {
             throw new ContractConfigurationException(
                     "@Stepper(\"" + entry.stepper() + "\") must return an "
                             + "org.mavai.punit.api.spec.FactorsStepper, got "
                             + (stepper == null ? "null" : stepper.getClass().getSimpleName()));
         }
         @SuppressWarnings("unchecked")
-        org.mavai.punit.api.spec.FactorsStepper<Map<String, Object>> typed =
-                (org.mavai.punit.api.spec.FactorsStepper<Map<String, Object>>) stepper;
+        FactorsStepper<Map<String, Object>> typed =
+                (FactorsStepper<Map<String, Object>>) stepper;
         return typed;
     }
 
@@ -377,18 +393,28 @@ public final class DeclaredRun implements Declared {
         return 5;
     }
 
+    /** The covariate feed with one identity entry per judge the contract uses. */
+    private static Map<String, String> withJudges(
+            Map<String, String> covariateFeed, JudgeResolver judges) {
+        if (judges.used().isEmpty()) {
+            return covariateFeed;
+        }
+        Map<String, String> merged = new LinkedHashMap<>(covariateFeed);
+        merged.putAll(judges.covariates());
+        return merged;
+    }
+
     private ServiceContract<Map<String, Object>, Object, String> exploreContract(
             ContractDeclaration declaration,
             Criteria<String> criteria,
-            AtomicReference<Object> currentInput,
             ServicesResolver services,
             Map<String, String> covariateFeed,
             Map<String, Object> configuration,
             List<Object> inputs,
             boolean lenient) {
-        final org.mavai.punit.decl.spi.ConfiguredService point;
+        final ConfiguredService point;
         if (lenient) {
-            org.mavai.punit.decl.spi.ServiceType.ExplorePoint explorePoint =
+            ServiceType.ExplorePoint explorePoint =
                     services.explorePoint(declaration.service(), configuration);
             if (explorePoint.note() != null) {
                 System.out.println("[PUNIT] note: service '" + declaration.service() + "': "
@@ -400,7 +426,7 @@ public final class DeclaredRun implements Declared {
         }
         inputs.forEach(point::admit);
         Map<String, String> covariates =
-                new java.util.LinkedHashMap<>(point.configurationCovariates());
+                new LinkedHashMap<>(point.configurationCovariates());
         covariates.putAll(covariateFeed);
         return new ServiceContract<>() {
             @Override
@@ -409,8 +435,12 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
+            }
+
+            @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 return point.invoke(input, tracker::recordTokens);
             }
 
@@ -420,17 +450,17 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
-            public List<org.mavai.punit.api.covariate.Covariate> covariates() {
+            public List<Covariate> covariates() {
                 return covariates.keySet().stream()
-                        .map(key -> org.mavai.punit.api.covariate.Covariate.custom(key,
-                                org.mavai.punit.api.covariate.CovariateCategory.CONFIGURATION))
+                        .map(key -> Covariate.custom(key,
+                                CovariateCategory.CONFIGURATION))
                         .toList();
             }
 
             @Override
             public Map<String, java.util.function.Supplier<String>> customCovariateResolvers() {
                 Map<String, java.util.function.Supplier<String>> resolvers =
-                        new java.util.LinkedHashMap<>();
+                        new LinkedHashMap<>();
                 covariates.forEach((key, value) -> resolvers.put(key, () -> value));
                 return resolvers;
             }
@@ -512,7 +542,8 @@ public final class DeclaredRun implements Declared {
         BindingsRegistry registry = BindingsRegistry.of(resolveBindingsClass());
         ServicesResolver services = ServicesResolver.resolve(
                 caller, servicesFile, registry, ServicesResolver.Posture.STRICT);
-        final org.mavai.punit.decl.spi.ConfiguredService defined =
+        services.requireExchangesFit(declaration.service(), declaration.inputs());
+        final ConfiguredService defined =
                 services.lookup(declaration.service());
         final BindingsRegistry.Invoker invoker;
         Map<String, String> configurationCovariates;
@@ -545,15 +576,17 @@ public final class DeclaredRun implements Declared {
                                 + "' — one identity, two feeds, no overlapping keys");
             }
         }
-        Map<String, String> covariates = new java.util.LinkedHashMap<>(configurationCovariates);
+        Map<String, String> covariates = new LinkedHashMap<>(configurationCovariates);
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
-        AtomicReference<Object> currentInput = new AtomicReference<>();
+        JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
-                declaration, views, currentInput, claims.tolerateByCriterion(), claims.power(),
-                registry);
+                declaration, views, claims.tolerateByCriterion(), claims.power(),
+                registry, judges);
         compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
+        // Each judge the contract uses is part of the run's identity.
+        covariates.putAll(judges.covariates());
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
             @Override
             public Criteria<String> criteria() {
@@ -561,8 +594,12 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
+            public String judgedInput(Object input) {
+                return JudgedText.of(input);
+            }
+
+            @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                currentInput.set(input);
                 // A configured service keeps its token channel — the
                 // cost accounting listens through the sink; a bare code
                 // binding has no token notion.
@@ -578,31 +615,31 @@ public final class DeclaredRun implements Declared {
             }
 
             @Override
-            public List<org.mavai.punit.api.covariate.Covariate> covariates() {
+            public List<Covariate> covariates() {
                 return covariates.keySet().stream()
-                        .map(key -> org.mavai.punit.api.covariate.Covariate.custom(key,
-                                org.mavai.punit.api.covariate.CovariateCategory.CONFIGURATION))
+                        .map(key -> Covariate.custom(key,
+                                CovariateCategory.CONFIGURATION))
                         .toList();
             }
 
             @Override
             public Map<String, java.util.function.Supplier<String>> customCovariateResolvers() {
                 Map<String, java.util.function.Supplier<String>> resolvers =
-                        new java.util.LinkedHashMap<>();
+                        new LinkedHashMap<>();
                 covariates.forEach((key, value) -> resolvers.put(key, () -> value));
                 return resolvers;
             }
 
             @Override
-            public org.mavai.punit.api.criterion.LatencyCriterion latency() {
+            public LatencyCriterion latency() {
                 if (declaration.latency() == null || declaration.latency().ceilings().isEmpty()) {
                     return ServiceContract.super.latency();
                 }
-                org.mavai.punit.api.criterion.LatencyCriterion criterion = null;
+                LatencyCriterion criterion = null;
                 for (var ceiling : declaration.latency().ceilings()) {
-                    org.mavai.punit.api.PercentileKey key =
-                            org.mavai.punit.api.PercentileKey.valueOf(
-                                    ceiling.percentile().toUpperCase(java.util.Locale.ROOT));
+                    PercentileKey key =
+                            PercentileKey.valueOf(
+                                    ceiling.percentile().toUpperCase(Locale.ROOT));
                     java.time.Duration bound = java.time.Duration.ofMillis(ceiling.millis());
                     criterion = criterion == null
                             ? Criteria.meeting().atMost(key, bound)

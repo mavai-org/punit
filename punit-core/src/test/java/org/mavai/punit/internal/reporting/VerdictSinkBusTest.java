@@ -191,7 +191,7 @@ class VerdictSinkBusTest {
                         TerminationReason.COMPLETED, Optional.empty()),
                 Map.of(),
                 true,
-                PUnitVerdict.PASS,
+                Optional.of(PUnitVerdict.PASS),
                 "stub");
     }
 }

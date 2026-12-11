@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.criterion.CriterionSampleOutcome;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
 
 /**
@@ -88,6 +89,16 @@ public record ServiceContractOutcome<I, O>(
     }
 
     /**
+     * Whether the trial is undecided: it failed no criterion, and a
+     * judge left at least one criterion undecided. Such a trial counts
+     * neither for the service nor against it.
+     */
+    public boolean undecided() {
+        return value().isOk() && criterionSampleResults.stream().anyMatch(
+                c -> c.outcome() == CriterionSampleOutcome.UNDECIDED);
+    }
+
+    /**
      * Derives the overall sample {@link Outcome} from the result and the
      * postcondition results. Precedence:
      *
@@ -116,8 +127,8 @@ public record ServiceContractOutcome<I, O>(
         // remains the fallback for outcomes constructed without
         // per-criterion detail (the back-compat constructor).
         if (!criterionSampleResults.isEmpty()) {
-            for (org.mavai.punit.api.criterion.CriterionSampleResult c : criterionSampleResults) {
-                if (c.outcome() == org.mavai.punit.api.criterion.CriterionSampleOutcome.FAIL) {
+            for (CriterionSampleResult c : criterionSampleResults) {
+                if (c.outcome() == CriterionSampleOutcome.FAIL) {
                     if (c.reason().isPresent()) {
                         return Outcome.fail(c.reason().get().failure());
                     }

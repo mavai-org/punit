@@ -350,6 +350,11 @@ bundle. Both rules are enforced by `Criteria.of(...)`.
   transformed value. Used when one criterion needs a derived view
   of the response that several clauses depend on
   (parse-then-validate).
+- **`.judgedBy(judge)`** — leaf clause decided by a `Judge` rather
+  than a predicate; overloads take a function selecting the part of
+  the response to judge, and a rubric source. A judge that does not
+  decide leaves the trial undecided (see
+  [Judged criteria and the `Judge` instrument](#judged-criteria-and-the-judge-instrument)).
 - **`.contractRef(origin, ref)`** — stamps the threshold's
   provenance and a free-text reference (e.g., an SLA document and
   section number) onto the verdict.
@@ -420,6 +425,38 @@ The structural 0..1 cardinality of latency is captured by the
 singular return type rather than by a runtime check inside the
 `criteria()` bundle. A latency criterion auto-injects into every
 probabilistic test against the contract.
+
+### Judged criteria and the `Judge` instrument
+
+A criterion hands a decision no comparison can make to a **judge** with
+`.judgedBy(judge)`, `.judgedBy(judge, response -> …)` to judge a part of
+the response, or `.judgedBy(judge, rubric(…))` to give it a reference
+per input. The language-model judge in `punit-lm` is the usual one; the
+USER-GUIDE covers declaring it. Implement `org.mavai.punit.api.judge.Judge`
+to supply another instrument — a classifier, or a replay of human review:
+
+- **`name()`** — unique among the judges of a contract; keys the judge in
+  the run's identity and in the verdict record.
+- **`fingerprint()`** — changes whenever something that determines the
+  content of a judgement changes (model, instructions, sampling). The
+  name and fingerprint enter the run's identity, so a baseline made with
+  one judge is never compared with a test that used another.
+- **`judge(JudgeRequest, TokenTracker)`** — returns a `JudgeAnswer`: a
+  `Judgement` (pass, fail or cannot-judge) or a failed delivery, with the
+  attempts made. Record any cost on the supplied tracker, never against
+  the service under test; the run discloses each judge's tokens apart
+  from the service's. A failed delivery or a cannot-judge leaves the
+  trial undecided; it is never counted against the service.
+- **`attempts()`** — the attempts one request is allowed; 1 unless the
+  judge retries a failed delivery.
+- **`rubricUse()`** — whether the judge's instructions read a rubric;
+  unstated by default.
+
+A judge that cannot be used as configured (for example, rejected
+credentials) throws `JudgeDefectException`; so does the framework for a
+judge that throws anything else or returns no answer. The defect stops
+the run under every exception policy, with termination reason
+`JUDGE_DEFECT` and no verdict, and fails the build's verdict check.
 
 ### Composing on the test builder (auto-inject + explicit additions)
 
@@ -542,6 +579,7 @@ prefix and the ArchUnit regression rules.
 |---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|
 | `org.mavai.punit.api`                                                                 | Annotations, ServiceContract, Contract, Sampling, Factor support, ValueMatcher, TestIntent, ThresholdOrigin, Pacing, PacingConfiguration, TokenTracker, …                              | yes                                                           |
 | `org.mavai.punit.api.criterion`                                                       | `Criteria` static factory, criterion declaration types, `LatencyCriterion`, `CriterionPosture`, … — what an author calls from `criteria()` and `latency()`                              | yes                                                           |
+| `org.mavai.punit.api.judge`                                                           | `Judge`, `JudgeRequest`, `Judgement`, `JudgeAnswer` — the instrument a criterion hands a decision to through `judgedBy(...)`; implement `Judge` to supply your own | yes                                                           |
 | `org.mavai.punit.api.spec`                                                            | Spec types (Spec, Experiment, ProbabilisticTest, Criterion, EvaluationContext, FactorsStepper, NextFactor, BaselineProvider, …)               | yes                                                           |
 | `org.mavai.punit.api.covariate`                                                       | Covariate (interface) and built-in covariate categories                                                                                       | yes                                                           |
 | `org.mavai.punit.runtime`                                                                      | `PUnit` entry point only — emitters live under `internal.runtime`                                                                             | yes — for `PUnit` only                                        |
@@ -712,8 +750,8 @@ punit serialises every Verdict to XML using the mavai.org family's
 feotest, mavai.org sentinels and dashboards all read and write this
 format):
 
-- **XSD schema:** punit writes verdict-1.8 records;
-  `punit-report/src/main/resources/org/mavai/punit/report/verdict-1.8.xsd`
+- **XSD schema:** punit writes verdict-1.12 records;
+  `punit-report/src/main/resources/org/mavai/punit/report/verdict-1.12.xsd`
   (earlier revisions are bundled beside it).
 - **Namespace:** `http://mavai.org/verdict/1.0`.
 - **Root element:** `<verdict-record>`.

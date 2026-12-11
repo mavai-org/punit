@@ -1,5 +1,7 @@
 package org.mavai.punit.api.spec;
 
+import java.util.Optional;
+
 import org.mavai.outcome.Outcome;
 
 /**
@@ -48,6 +50,13 @@ public enum DeliveryCause {
     /** The service answered that it is failing. */
     SERVER_ERROR("server-error"),
 
+    /**
+     * The peer refused the request for arriving too fast (HTTP 429).
+     * The request itself was sound, so this is a failed delivery and
+     * never a rejection: the same request, sent later, may be answered.
+     */
+    RATE_LIMITED("rate-limited"),
+
     /** A delivered body carrying nothing to judge. */
     UNUSABLE_RESPONSE("unusable-response");
 
@@ -75,6 +84,20 @@ public enum DeliveryCause {
      */
     public String token() {
         return token;
+    }
+
+    /**
+     * The cause a wire token names.
+     *
+     * @return the cause, or empty for a token outside the vocabulary
+     */
+    public static Optional<DeliveryCause> ofToken(String token) {
+        for (DeliveryCause cause : values()) {
+            if (cause.token.equals(token)) {
+                return Optional.of(cause);
+            }
+        }
+        return Optional.empty();
     }
 
     /**

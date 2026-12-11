@@ -10,6 +10,10 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_GENE
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_INPUTS_IDENTITY;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_METHOD_NAME;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_OBSERVED_PASS_RATE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.CAUSE_CANNOT_JUDGE;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.CAUSE_JUDGE_UNDELIVERED;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED;
+import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_UNDECIDED_BY_CAUSE;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_PERCENTILES;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SAMPLE_COUNT;
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.FIELD_SCHEMA_VERSION;
@@ -27,8 +31,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -38,6 +44,8 @@ import org.mavai.punit.api.spec.LatencyStatistics;
 import org.mavai.punit.api.spec.NormativeJudgement;
 import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
+import org.mavai.punit.api.spec.PostconditionStandings;
+import org.mavai.punit.internal.engine.emit.LatencySection;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
@@ -150,7 +158,7 @@ public final class BaselineWriter {
         // p95 / p99).
         LatencyIndicator latency = record.latencyIndicator();
         if (latency.hasData()) {
-            org.mavai.punit.internal.engine.emit.LatencySection.blockFor(
+            LatencySection.blockFor(
                     latency.passingPercentiles(),
                     latency.sortedPassingLatenciesMs(),
                     latency.contributingSamples(),
@@ -173,8 +181,8 @@ public final class BaselineWriter {
     }
 
     private List<Map<String, Object>> standingsBlock(
-            org.mavai.punit.api.spec.PostconditionStandings standings) {
-        List<Map<String, Object>> criteria = new java.util.ArrayList<>();
+            PostconditionStandings standings) {
+        List<Map<String, Object>> criteria = new ArrayList<>();
         for (var criterion : standings.criteria()) {
             if (criterion.rows().isEmpty()) {
                 continue;
@@ -182,7 +190,7 @@ public final class BaselineWriter {
             Map<String, Object> block = new LinkedHashMap<>();
             block.put("criterion", criterion.criterionId());
             criterion.optionalSlack().ifPresent(slack -> block.put("optionalSlack", slack));
-            List<Map<String, Object>> rows = new java.util.ArrayList<>();
+            List<Map<String, Object>> rows = new ArrayList<>();
             for (var row : criterion.rows()) {
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("inputIndex", row.inputIndex());
@@ -193,7 +201,7 @@ public final class BaselineWriter {
                 entry.put("skipped", row.skipped());
                 entry.put("observedFraction",
                         Double.parseDouble(String.format(
-                                java.util.Locale.ROOT, "%.6f", row.observedFraction())));
+                                Locale.ROOT, "%.6f", row.observedFraction())));
                 rows.add(entry);
             }
             block.put("rows", rows);
@@ -225,6 +233,13 @@ public final class BaselineWriter {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put(FIELD_OBSERVED_PASS_RATE, e.getValue().observedPassRate());
             entry.put(FIELD_SAMPLE_COUNT, e.getValue().sampleCount());
+            if (e.getValue().undecided() > 0) {
+                entry.put(FIELD_UNDECIDED, e.getValue().undecided());
+                Map<String, Object> byCause = new LinkedHashMap<>();
+                byCause.put(CAUSE_CANNOT_JUDGE, e.getValue().cannotJudge());
+                byCause.put(CAUSE_JUDGE_UNDELIVERED, e.getValue().judgeUndelivered());
+                entry.put(FIELD_UNDECIDED_BY_CAUSE, byCause);
+            }
             // Additive, documentary marker: the measure run's
             // judgement of this criterion against its stipulated
             // threshold. Emitted only for normative criteria; the
@@ -247,7 +262,7 @@ public final class BaselineWriter {
     private Map<String, Object> serialiseNormativeJudgement(NormativeJudgement judgement) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put(BaselineSchema.FIELD_JUDGEMENT_STATE,
-                judgement.judgement().state().name().toLowerCase(java.util.Locale.ROOT));
+                judgement.judgement().state().name().toLowerCase(Locale.ROOT));
         entry.put(BaselineSchema.FIELD_STIPULATED_THRESHOLD,
                 judgement.judgement().stipulatedThreshold());
         entry.put(BaselineSchema.FIELD_JUDGEMENT_CONFIDENCE,

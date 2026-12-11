@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.internal.engine.emit.LatencySection;
+import org.mavai.punit.statistics.Methodology;
 import org.mavai.punit.verdict.TerminationReason;
 import org.mavai.punit.internal.reporting.PUnitReporter;
 import org.mavai.punit.internal.reporting.RateFormat;
@@ -126,7 +127,7 @@ public final class VerdictTextRenderer {
                     "SMOKE (a sentinel verdict, not evidence of compliance)"));
         }
 
-        if (verdict.punitVerdict() == PUnitVerdict.INCONCLUSIVE) {
+        if (verdict.punitVerdict().filter(v -> v == PUnitVerdict.INCONCLUSIVE).isPresent()) {
             sb.append(PUnitReporter.labelValueLn("Verdict:",
                     "Inconclusive \u2014 " + verdict.verdictReason()));
         }
@@ -647,7 +648,7 @@ public final class VerdictTextRenderer {
         // a requirement is decided by its own rule, which can PASS at any
         // size, and carries the SMOKE caveats below instead.
         if (!isSmoke && ComplianceEvidenceEvaluator.hasComplianceContext(originName, contractRef)) {
-            double alpha = org.mavai.punit.statistics.Methodology.alphaFromConfidence(confidenceLevel);
+            double alpha = Methodology.alphaFromConfidence(confidenceLevel);
             if (ComplianceEvidenceEvaluator.isUndersized(samples, threshold, alpha)) {
                 caveats.add(String.format(
                         "Warning: %s. With n=%d and a requirement of %s, even zero failures would " +

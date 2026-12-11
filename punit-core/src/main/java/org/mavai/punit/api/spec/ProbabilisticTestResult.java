@@ -8,6 +8,8 @@ import java.util.Optional;
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.covariate.CovariateAlignment;
+import org.mavai.punit.api.covariate.CovariateProfile;
+import org.mavai.punit.statistics.ConfigurationError;
 
 /**
  * The result of running a {@link ProbabilisticTest} — the composed
@@ -77,7 +79,28 @@ public record ProbabilisticTestResult(
         PerCriterionEvaluation perCriterionEvaluation,
         Optional<PostconditionStandings> postconditionStandings,
         Optional<VerdictComposition> composition,
-        List<ConfigurationRefusal> refusals) implements EngineResult {
+        List<ConfigurationRefusal> refusals,
+        Judging judging) implements EngineResult {
+
+    /** A result of a run with no judge. */
+    public ProbabilisticTestResult(
+            Verdict verdict,
+            FactorBundle factors,
+            List<EvaluatedCriterion> criterionResults,
+            TestIntent intent,
+            List<String> warnings,
+            CovariateAlignment covariates,
+            Optional<String> contractRef,
+            Map<String, FailureCount> failuresByPostcondition,
+            EngineRunSummary engineSummary,
+            PerCriterionEvaluation perCriterionEvaluation,
+            Optional<PostconditionStandings> postconditionStandings,
+            Optional<VerdictComposition> composition,
+            List<ConfigurationRefusal> refusals) {
+        this(verdict, factors, criterionResults, intent, warnings, covariates, contractRef,
+                failuresByPostcondition, engineSummary, perCriterionEvaluation,
+                postconditionStandings, composition, refusals, Judging.none());
+    }
 
     /**
      * Constructor without the verdict composition and refusals; defaults
@@ -134,6 +157,7 @@ public record ProbabilisticTestResult(
         Objects.requireNonNull(postconditionStandings, "postconditionStandings");
         Objects.requireNonNull(composition, "composition");
         Objects.requireNonNull(refusals, "refusals");
+        Objects.requireNonNull(judging, "judging");
         criterionResults = List.copyOf(criterionResults);
         warnings = List.copyOf(warnings);
         failuresByPostcondition = Map.copyOf(failuresByPostcondition);
@@ -159,8 +183,8 @@ public record ProbabilisticTestResult(
         return new ProbabilisticTestResult(
                 Verdict.INCONCLUSIVE, factors, List.of(), intent, warnings,
                 CovariateAlignment.compute(
-                        org.mavai.punit.api.covariate.CovariateProfile.empty(),
-                        org.mavai.punit.api.covariate.CovariateProfile.empty()),
+                        CovariateProfile.empty(),
+                        CovariateProfile.empty()),
                 contractRef, Map.of(), engineSummary, PerCriterionEvaluation.empty(),
                 Optional.empty(), Optional.empty(), refusals);
     }
@@ -171,8 +195,8 @@ public record ProbabilisticTestResult(
     }
 
     /** The configuration errors, once each, in the fixed reporting order. */
-    public List<org.mavai.punit.statistics.ConfigurationError> configurationErrors() {
-        return org.mavai.punit.statistics.ConfigurationError.ordered(
+    public List<ConfigurationError> configurationErrors() {
+        return ConfigurationError.ordered(
                 refusals.stream().map(ConfigurationRefusal::code).toList());
     }
 
@@ -188,7 +212,7 @@ public record ProbabilisticTestResult(
                 verdict, factors, criterionResults, intent, warnings,
                 covariates, contractRef, failuresByPostcondition,
                 engineSummary, perCriterionEvaluation, postconditionStandings,
-                composition, refusals);
+                composition, refusals, judging);
     }
 
     /**
@@ -210,6 +234,6 @@ public record ProbabilisticTestResult(
                 verdict, factors, criterionResults, intent, warnings,
                 covariates, wrapped, failuresByPostcondition,
                 engineSummary, perCriterionEvaluation, postconditionStandings,
-                composition, refusals);
+                composition, refusals, judging);
     }
 }

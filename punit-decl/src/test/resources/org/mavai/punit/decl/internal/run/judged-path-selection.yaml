@@ -1,0 +1,18 @@
+format: mavai-contract/1
+contract: judged-path-selection
+service: form-oracle
+transforms:
+  doc: json
+criteria:
+  - name: status-is-judged
+    threshold: 0.9
+    postconditions:
+      - parses: doc
+      - path: "$.status"
+        judge: approves
+      - path: "$.absent"
+        judge: approves
+        optional: true
+    optional-slack: 1
+inputs:
+  - "judge the document"

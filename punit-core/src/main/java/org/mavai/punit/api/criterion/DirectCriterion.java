@@ -7,6 +7,8 @@ import java.util.Optional;
 
 import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
+import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeDefectException;
 
 /**
  * A criterion whose postconditions evaluate directly against the
@@ -76,6 +78,41 @@ final class DirectCriterion<O> implements Criterion<O> {
     }
 
     @Override
+    public CriterionSampleResult evaluate(O value, Optional<O> expected, TrialContext trial) {
+        return evaluateChain(id, postconditions, value, expected, optionalSlack, trial);
+    }
+
+    @Override
+    public List<Judge> judges() {
+        return judgesOf(postconditions);
+    }
+
+    @Override
+    public List<Judge> judgesFor(TrialContext trial) {
+        return judgesOf(postconditions, trial);
+    }
+
+    static <T> List<Judge> judgesOf(List<Postcondition<T>> chain, TrialContext trial) {
+        List<Judge> judges = new ArrayList<>();
+        for (Postcondition<T> p : chain) {
+            if (p instanceof Postcondition.Judged<T> judged && TrialChecks.appliesTo(judged, trial)) {
+                judges.add(judged.judge());
+            }
+        }
+        return List.copyOf(judges);
+    }
+
+    static <T> List<Judge> judgesOf(List<Postcondition<T>> chain) {
+        List<Judge> judges = new ArrayList<>();
+        for (Postcondition<T> p : chain) {
+            if (p instanceof Postcondition.Judged<T> judged) {
+                judges.add(judged.judge());
+            }
+        }
+        return List.copyOf(judges);
+    }
+
+    @Override
     public boolean requiresExpected() {
         for (Postcondition<O> p : postconditions) {
             if (p instanceof Postcondition.Matching<O>) {
@@ -119,41 +156,109 @@ final class DirectCriterion<O> implements Criterion<O> {
     static <T> CriterionSampleResult evaluateChain(
             String id, List<Postcondition<T>> chain, T value, Optional<T> expected,
             Optional<OptionalSlack> optionalSlack) {
+        return evaluateChain(id, chain, value, expected, optionalSlack, TrialContext.none());
+    }
+
+    /**
+     * Evaluates a chain for one trial. Every check is evaluated, in the
+     * order declared, with one exception: a judge is not asked once the
+     * trial has definitely failed the criterion. The trial fails when a
+     * required check failed or the optional failures exceed the slack;
+     * otherwise it is undecided when a judge that was asked reached no
+     * decision; otherwise it passes.
+     */
+    static <T> CriterionSampleResult evaluateChain(
+            String id, List<Postcondition<T>> chain, T value, Optional<T> expected,
+            Optional<OptionalSlack> optionalSlack, TrialContext trial) {
+        long declared = chain.stream().filter(p -> !p.required()).count();
+        // The largest slack this trial could still be granted: a
+        // percentage's budget grows with the optional checks that apply.
+        int largestBudget = optionalSlack.map(slack -> slack.resolve((int) declared)).orElse(0);
         List<PostconditionResult> results = new ArrayList<>();
-        boolean requiredFailed = false;
-        int optionalApplicable = 0;
-        int optionalFailed = 0;
+        Standing standing = new Standing();
         for (Postcondition<T> p : chain) {
-            List<PostconditionResult> pResults = switch (p) {
-                case Postcondition.Leaf<T> leaf -> leaf.evaluateAll(value);
-                case Postcondition.Matching<T> m -> List.of(m.match(
-                        expected.orElseThrow(() -> new IllegalStateException(
-                                "criterion '" + id + "' has matching postcondition '"
-                                        + m.description() + "' but no expected value was "
-                                        + "supplied; the sampling-construction guard "
-                                        + "should have caught this — the sampling's input "
-                                        + "type must implement org.mavai.punit.api.Expected.")),
-                        value));
-            };
-            results.addAll(pResults);
-            for (PostconditionResult r : pResults) {
-                if (r.required()) {
-                    if (r.failed()) {
-                        requiredFailed = true;
-                    }
-                } else {
-                    optionalApplicable++;
-                    if (r.failed()) {
-                        optionalFailed++;
-                    }
+            boolean definitelyFailed = standing.failed(largestBudget);
+            Optional<PostconditionResult> result =
+                    evaluateOne(id, p, value, expected, trial, definitelyFailed);
+            result.ifPresent(r -> {
+                results.add(r);
+                standing.add(r);
+            });
+        }
+        int budget = optionalSlack.map(slack -> slack.resolve(standing.optionalApplicable))
+                .orElse(0);
+        if (standing.failed(budget)) {
+            return CriterionSampleResult.fail(id, results);
+        }
+        return standing.undecided
+                ? CriterionSampleResult.undecided(id, results)
+                : CriterionSampleResult.pass(id, results);
+    }
+
+    /**
+     * Evaluates one check for a trial; empty for a judged check that
+     * does not apply to the trial's input.
+     */
+    private static <T> Optional<PostconditionResult> evaluateOne(
+            String id, Postcondition<T> p, T value, Optional<T> expected, TrialContext trial,
+            boolean definitelyFailed) {
+        return switch (p) {
+            case Postcondition.Leaf<T> leaf -> Optional.of(leaf.evaluate(value));
+            case Postcondition.Matching<T> m -> Optional.of(m.match(
+                    expected.orElseThrow(() -> new CriterionDefectException(
+                            "criterion '" + id + "' has matching postcondition '"
+                                    + m.description() + "' but no expected value was "
+                                    + "supplied; the sampling-construction guard "
+                                    + "should have caught this — the sampling's input "
+                                    + "type must implement org.mavai.punit.api.Expected.")),
+                    value));
+            case Postcondition.InputAware<T> aware ->
+                    Optional.of(TrialChecks.check(aware, trial, value));
+            case Postcondition.Judged<T> judged -> {
+                if (!TrialChecks.appliesTo(judged, trial)) {
+                    yield Optional.empty();
+                }
+                if (definitelyFailed) {
+                    yield Optional.of(TrialChecks.skipped(judged));
+                }
+                try {
+                    yield Optional.of(TrialChecks.ask(judged, trial, value));
+                } catch (JudgeDefectException defect) {
+                    throw defect.inCriterion(id);
+                }
+            }
+        };
+    }
+
+    /** A trial's standing so far, over the checks evaluated. */
+    private static final class Standing {
+
+        private boolean requiredFailed;
+        private boolean undecided;
+        private int optionalApplicable;
+        private int optionalFailed;
+
+        void add(PostconditionResult r) {
+            switch (r.status()) {
+                case SKIPPED -> {
+                    return;
+                }
+                case UNDECIDED -> undecided = true;
+                case PASSED, FAILED -> {
+                }
+            }
+            if (r.required()) {
+                requiredFailed |= r.failed();
+            } else {
+                optionalApplicable++;
+                if (r.failed()) {
+                    optionalFailed++;
                 }
             }
         }
-        final int applicable = optionalApplicable;
-        int budget = optionalSlack.map(slack -> slack.resolve(applicable)).orElse(0);
-        boolean failed = requiredFailed || optionalFailed > budget;
-        return failed
-                ? CriterionSampleResult.fail(id, results)
-                : CriterionSampleResult.pass(id, results);
+
+        boolean failed(int budget) {
+            return requiredFailed || optionalFailed > budget;
+        }
     }
 }

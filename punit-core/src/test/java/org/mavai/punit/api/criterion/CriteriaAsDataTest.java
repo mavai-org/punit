@@ -9,6 +9,7 @@ import static org.mavai.punit.api.criterion.Criteria.of;
 import java.util.function.Predicate;
 
 import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.Contract;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,9 +62,9 @@ class CriteriaAsDataTest {
                 .where("starts-with-a", startsWithA);
 
         assertThat(decl.postconditions()).hasSize(2);
-        assertThat(decl.postconditions().get(0).name()).isEqualTo("non-empty");
+        assertThat(decl.postconditions().get(0).description()).isEqualTo("non-empty");
 
-        Outcome<?> failResult = decl.postconditions().get(0).check().check("x");
+        Outcome<?> failResult = firstCheck(decl, "x");
         assertThat(failResult).isInstanceOf(Outcome.Fail.class);
         Outcome.Fail<?> fail = (Outcome.Fail<?>) failResult;
         assertThat(fail.failure().id().name()).isEqualTo("non-empty");
@@ -76,7 +77,7 @@ class CriteriaAsDataTest {
         CriterionDecl<String> decl = meeting().<String>passRate(0.85)
                 .satisfies("parseable", v -> Outcome.fail("notJson", "v=" + v));
 
-        Outcome<?> result = decl.postconditions().get(0).check().check("garbage");
+        Outcome<?> result = firstCheck(decl, "garbage");
         assertThat(result).isInstanceOf(Outcome.Fail.class);
         Outcome.Fail<?> fail = (Outcome.Fail<?>) result;
         assertThat(fail.failure().id().name()).isEqualTo("notJson");
@@ -94,9 +95,9 @@ class CriteriaAsDataTest {
                         ? Outcome.ok()
                         : Outcome.fail("transaction-failed", "got=" + r));
 
-        Outcome<?> okResult = decl.postconditions().get(0).check().check("OK-123");
+        Outcome<?> okResult = firstCheck(decl, "OK-123");
         assertThat(okResult).isInstanceOf(Outcome.Ok.class);
-        Outcome<?> failResult = decl.postconditions().get(0).check().check("ERR-500");
+        Outcome<?> failResult = firstCheck(decl, "ERR-500");
         assertThat(failResult).isInstanceOf(Outcome.Fail.class);
     }
 
@@ -258,4 +259,10 @@ class CriteriaAsDataTest {
         assertThat(c.effectiveCriteria().get(0).posture().contractRef()).contains("doc-v1");
     }
 
+
+    @SuppressWarnings("unchecked")
+    private static Outcome<?> firstCheck(CriterionDecl<String> decl, String value) {
+        Postcondition.Leaf<String> leaf = (Postcondition.Leaf<String>) decl.postconditions().get(0);
+        return leaf.check().check(value);
+    }
 }

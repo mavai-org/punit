@@ -1,6 +1,7 @@
 package org.mavai.punit.api.spec;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -8,7 +9,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
+import org.mavai.punit.api.judge.Judge;
+import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.ServiceContractOutcome;
 import org.mavai.punit.api.criterion.Criterion;
@@ -68,11 +72,26 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
      */
     public record Row(
             int inputIndex, String check, boolean optional,
-            int passed, int failed, int skipped) {
+            int passed, int failed, int skipped,
+            int cannotJudge, int undelivered) {
+
+        /** The row of a check that is not judged. */
+        public Row(int inputIndex, String check, boolean optional,
+                int passed, int failed, int skipped) {
+            this(inputIndex, check, optional, passed, failed, skipped, 0, 0);
+        }
+
+        /**
+         * Trials on which a judge was asked and reached no decision: it
+         * answered that it cannot judge, or delivered nothing usable.
+         */
+        public int undecided() {
+            return cannotJudge + undelivered;
+        }
 
         /** Trials this check was applicable to. */
         public int trials() {
-            return passed + failed + skipped;
+            return passed + failed + skipped + cannotJudge + undelivered;
         }
 
         /** The observed pass fraction over the check's applicable trials. */
@@ -106,26 +125,45 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                 }
                 for (PostconditionResult check : result.postconditionResults()) {
                     knownChecks.get(result.criterionId())
-                            .add(new CheckIdentity(check.description(), check.required()));
+                            .add(new CheckIdentity(check.description(), check.required(),
+                                    check.judge().map(JudgeFinding::judge).orElse(null)));
                     MutableTally tally = rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required()));
-                    if (check.passed()) {
-                        tally.passed++;
-                    } else {
-                        tally.failed++;
+                    switch (check.status()) {
+                        case PASSED -> tally.passed++;
+                        case FAILED -> tally.failed++;
+                        case SKIPPED -> tally.skipped++;
+                        case UNDECIDED -> {
+                            if (check.judge().orElseThrow().kind() == JudgeFinding.Kind.CANNOT_JUDGE) {
+                                tally.cannotJudge++;
+                            } else {
+                                tally.undelivered++;
+                            }
+                        }
                     }
                 }
             }
         }
         // Second pass: skipped trials — the chain never ran (transform
         // failure, or an apply-level failure that skipped every
-        // criterion), so every known check of the criterion was
-        // applicable but unjudged.
+        // criterion), so every known check of the criterion that applies
+        // to the trial's input was applicable but unjudged. A judged
+        // check whose rubric source excludes the input never applied.
+        Map<String, Criterion<?>> byId = new LinkedHashMap<>();
+        for (Criterion<?> criterion : criteria) {
+            byId.put(criterion.id(), criterion);
+        }
         for (Trial<?, ?> trial : summary.trials()) {
             skippedCriterionIds(trial.outcome(), tallies.keySet()).forEach(criterionId -> {
                 Map<RowKey, MutableTally> rows = tallies.get(criterionId);
+                Set<String> asked = JudgeActivity.judgesFor(byId.get(criterionId), trial).stream()
+                        .map(Judge::name)
+                        .collect(Collectors.toSet());
                 for (CheckIdentity check : knownChecks.get(criterionId)) {
+                    if (check.judge() != null && !asked.contains(check.judge())) {
+                        continue;
+                    }
                     rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required())).skipped++;
@@ -137,8 +175,9 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
             List<Row> rows = new ArrayList<>();
             tallies.get(criterion.id()).forEach((key, tally) -> rows.add(new Row(
                     key.inputIndex(), key.check(), tally.optional,
-                    tally.passed, tally.failed, tally.skipped)));
-            rows.sort(java.util.Comparator
+                    tally.passed, tally.failed, tally.skipped,
+                    tally.cannotJudge, tally.undelivered)));
+            rows.sort(Comparator
                     .comparingInt(Row::inputIndex)
                     .thenComparing(Row::check));
             standings.add(new CriterionStandings(
@@ -168,13 +207,16 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
 
     private record RowKey(int inputIndex, String check) {}
 
-    private record CheckIdentity(String description, boolean required) {}
+    /** A check of a criterion; {@code judge} names its judge, null for a check that is not judged. */
+    private record CheckIdentity(String description, boolean required, String judge) {}
 
     private static final class MutableTally {
         final boolean optional;
         int passed;
         int failed;
         int skipped;
+        int cannotJudge;
+        int undelivered;
 
         MutableTally(boolean optional) {
             this.optional = optional;

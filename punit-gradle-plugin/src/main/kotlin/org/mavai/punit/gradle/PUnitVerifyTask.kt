@@ -10,7 +10,8 @@ import java.net.URLClassLoader
 
 /**
  * Gradle task that reads PUnit verdict XML files and fails the build
- * if any probabilistic test verdict is FAIL.
+ * if any probabilistic test verdict is FAIL, any configuration was
+ * refused, or any run was stopped by a broken judge.
  *
  * This is the CI enforcement point for probabilistic tests. It mirrors
  * the JaCoCo pattern: test execution produces data, this verification

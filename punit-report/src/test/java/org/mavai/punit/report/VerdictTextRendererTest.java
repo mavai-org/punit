@@ -207,7 +207,7 @@ class VerdictTextRendererTest {
                 new CostSummary(0, 0, 0, TokenMode.NONE, Optional.empty(), Optional.empty()),
                 Optional.empty(), Optional.empty(),
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
-                Map.of(), passed, punitVerdict,
+                Map.of(), passed, Optional.of(punitVerdict),
                 punitVerdict == PUnitVerdict.PASS
                         ? String.format("%.4f >= %.4f", observedRate, 0.9)
                         : String.format("%.4f < %.4f", observedRate, 0.9)
@@ -225,7 +225,7 @@ class VerdictTextRendererTest {
                 base.pacing(), base.provenance(),
                 new Termination(TerminationReason.METHOD_TIME_BUDGET_EXHAUSTED,
                         Optional.of("Time budget exceeded")),
-                base.environmentMetadata(), false, PUnitVerdict.FAIL,
+                base.environmentMetadata(), false, Optional.of(PUnitVerdict.FAIL),
                 "budget exhausted"
         );
     }

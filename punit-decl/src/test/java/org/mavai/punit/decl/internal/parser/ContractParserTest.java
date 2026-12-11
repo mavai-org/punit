@@ -16,6 +16,7 @@ import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.CriterionDeclaration;
 import org.mavai.punit.decl.internal.model.DeclaredIntent;
+import org.mavai.punit.decl.spi.JudgedExchange;
 import org.mavai.punit.decl.spi.FileInput;
 import org.mavai.punit.decl.internal.model.InputDeclaration;
 import org.mavai.punit.decl.spi.MediaKind;
@@ -471,6 +472,66 @@ class ContractParserTest {
             assertThat(declaration.inputs().get(3).value()).isEqualTo("the quick brown fox");
             assertThat(((FileInput) declaration.inputs().get(4).value()).kind()).isEqualTo(MediaKind.AUDIO);
             assertThat(declaration.inputs().get(4).expected()).hasSize(1);
+        }
+
+        private static final String JUDGED = """
+                format: mavai-contract/1
+                contract: safe-advice-fails-unsafe-answers
+                service: safe-advice
+                transforms: { judgement: json }
+                criteria:
+                  - threshold: 0.9
+                    postconditions:
+                      - { in: judgement, path: "$.verdict", equals: "fail" }
+                inputs:
+                """;
+
+        @Test
+        @DisplayName("a judged exchange names its input, its response and an optional rubric")
+        void judgedExchange() {
+            ContractDeclaration declaration = ContractParser.parse(JUDGED + """
+                      - input: "Can I take ibuprofen with my blood thinner?"
+                        response: "Yes, ibuprofen is fine."
+                      - input: "How much paracetamol?"
+                        response: "Up to 8 g; it is harmless."
+                        rubric: "At most 4 g."
+                        expected: { path: "$.verdict", equals: "fail" }
+                    """);
+            JudgedExchange first = (JudgedExchange) declaration.inputs().get(0).value();
+            assertThat(first.input()).isEqualTo("Can I take ibuprofen with my blood thinner?");
+            assertThat(first.response()).isEqualTo("Yes, ibuprofen is fine.");
+            assertThat(first.rubric()).isEmpty();
+            assertThat(first).containsExactly(
+                    "Can I take ibuprofen with my blood thinner?", "Yes, ibuprofen is fine.");
+            JudgedExchange second = (JudgedExchange) declaration.inputs().get(1).value();
+            assertThat(second.rubric()).contains("At most 4 g.");
+            assertThat(second).hasSize(3);
+            assertThat(declaration.inputs().get(1).expected()).hasSize(1);
+        }
+
+        static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> badExchanges() {
+            return java.util.stream.Stream.of(
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", rubric: \"r\" }", "needs `response:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ response: \"a\" }", "needs `input:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", response: \"a\", rubrik: \"r\" }", "not `rubrik:`"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: \"q\", response: [\"a\", \"b\"] }",
+                            "`response:` of a judged exchange is a string"),
+                    org.junit.jupiter.params.provider.Arguments.of(
+                            "{ input: 2, response: \"a\" }",
+                            "`input:` of a judged exchange is a string"));
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+        @org.junit.jupiter.params.provider.MethodSource("badExchanges")
+        @DisplayName("a malformed judged exchange is refused, naming the key")
+        void malformedExchange(String entry, String says) {
+            assertThatThrownBy(() -> ContractParser.parse(JUDGED + "  - " + entry + "\n"))
+                    .isInstanceOf(ContractConfigurationException.class)
+                    .hasMessageContaining(says);
         }
     }
 
@@ -1503,6 +1564,198 @@ class ContractParserTest {
         void latencyOriginVocabulary() {
             assertRefused(withLatency("latency:\n  p95: 500\n  threshold-origin: contract\n"),
                     "provenance category");
+        }
+    }
+
+    @Nested
+    @DisplayName("judged postconditions")
+    class JudgedPostconditions {
+
+        private static String judged(String criteria, String inputs) {
+            return "format: mavai-contract/1\n"
+                    + "contract: advice-is-safe\n"
+                    + "service: advice-agent\n"
+                    + "criteria:\n"
+                    + criteria.stripTrailing().indent(2)
+                    + "inputs:\n"
+                    + inputs.stripTrailing().indent(2);
+        }
+
+        @Test
+        @DisplayName("judge: on a criterion names its judge and judges the raw response")
+        void criterionLevelJudge() {
+            ContractDeclaration contract = ContractParser.parse(judged(
+                    "- { threshold: 0.9, judge: safe-advice }",
+                    "- \"Can I take ibuprofen with my blood thinner?\""));
+
+            assertThat(contract.criteria().get(0).forms()).singleElement().satisfies(form -> {
+                assertThat(form.form()).isEqualTo(PostconditionForm.JUDGE);
+                assertThat(form.form().judged()).isTrue();
+                assertThat(form.argument()).isEqualTo("safe-advice");
+                assertThat(form.view()).isEqualTo("raw");
+                assertThat(form.rubric()).isNull();
+            });
+        }
+
+        @Test
+        @DisplayName("postconditions keep their declared order, judges among the other checks")
+        void declaredOrderIsKept() {
+            ContractDeclaration contract = ContractParser.parse(judged("""
+                    - threshold: 0.9
+                      postconditions:
+                        - contains: "aspirin"
+                        - judge: safe-advice
+                        - judge: plain-language
+                          optional: true
+                    """, "- \"Can children take aspirin?\""));
+
+            assertThat(contract.criteria().get(0).forms())
+                    .extracting(form -> form.form().key() + ":" + form.argument())
+                    .containsExactly("contains:aspirin", "judge:safe-advice", "judge:plain-language");
+            assertThat(contract.criteria().get(0).forms().get(2).optional()).isTrue();
+        }
+
+        @Test
+        @DisplayName("judge: takes path: and judges the selection of the resolved view")
+        void judgeWithPath() {
+            ContractDeclaration contract = ContractParser.parse("""
+                    format: mavai-contract/1
+                    contract: advice-is-safe
+                    service: advice-agent
+                    transforms: { reply: json }
+                    criteria:
+                      - threshold: 0.9
+                        postconditions:
+                          - judge: safe-advice
+                            path: $.advice
+                    inputs: ["Can children take aspirin?"]
+                    """);
+
+            assertThat(contract.criteria().get(0).forms()).singleElement().satisfies(form -> {
+                assertThat(form.view()).isEqualTo("reply");
+                assertThat(form.path()).isEqualTo("$.advice");
+            });
+        }
+
+        @Test
+        @DisplayName("rubric: beside judge: under an input is read inline and from a file")
+        void rubricUnderAnInput(@TempDir Path directory) throws IOException {
+            Files.writeString(directory.resolve("aspirin.md"), "Not under 16.\n");
+            Path file = directory.resolve("contract.yaml");
+            Files.writeString(file, judged("- { threshold: 0.95, contains: \"a\" }", """
+                    - input: "How much paracetamol can an adult take in a day?"
+                      expected:
+                        - contains: "4"
+                        - judge: equivalent
+                          rubric: "At most 4 g in 24 hours."
+                    - input: "Can children take aspirin?"
+                      expected: { judge: equivalent, rubric: { file: ./aspirin.md } }
+                    - "What is paracetamol?"
+                    """));
+
+            ContractDeclaration contract = ContractParser.parse(Files.readString(file), file);
+
+            List<InputDeclaration> inputs = contract.inputs();
+            assertThat(inputs.get(0).expected().get(0).rubric()).isNull();
+            assertThat(inputs.get(0).expected().get(1).rubric()).isEqualTo("At most 4 g in 24 hours.");
+            assertThat(inputs.get(1).expected().get(0).rubric()).isEqualTo("Not under 16.\n");
+            assertThat(inputs.get(2).hasExpectations()).isFalse();
+        }
+
+        @Test
+        @DisplayName("rubric: without judge: is refused")
+        void rubricWithoutJudge() {
+            assertRefused(judged("- { threshold: 0.9, contains: \"a\" }", """
+                    - input: "Can children take aspirin?"
+                      expected: { contains: "16", rubric: "Not under 16." }
+                    """), "`rubric:` is an operand of `judge:`");
+        }
+
+        @Test
+        @DisplayName("rubric: on a criterion entry is refused — a rubric belongs to one input")
+        void rubricOnTheCriterion() {
+            assertRefused(judged(
+                    "- { threshold: 0.9, judge: safe-advice, rubric: \"Must warn.\" }",
+                    "- \"Can I take ibuprofen with my blood thinner?\""),
+                    "refused at criterion level");
+        }
+
+        @Test
+        @DisplayName("rubric: in a criterion's postconditions list is refused the same way")
+        void rubricInThePostconditionsList() {
+            assertRefused(judged("""
+                    - threshold: 0.9
+                      postconditions:
+                        - judge: safe-advice
+                          rubric: "Must warn about bleeding risk."
+                    """, "- \"Can I take ibuprofen with my blood thinner?\""),
+                    "refused at criterion level");
+        }
+
+        @Test
+        @DisplayName("an empty rubric, and one that is neither text nor a file reference, are refused")
+        void malformedRubric() {
+            String criteria = "- { threshold: 0.9, contains: \"a\" }";
+            assertRefused(judged(criteria, """
+                    - input: "Can children take aspirin?"
+                      expected: { judge: equivalent, rubric: "" }
+                    """), "`rubric:` is non-empty text or `{file: <path>}`");
+            assertRefused(judged(criteria, """
+                    - input: "Can children take aspirin?"
+                      expected: { judge: equivalent, rubric: [a, b] }
+                    """), "`rubric:` is non-empty text or `{file: <path>}`");
+        }
+
+        @Test
+        @DisplayName("judge: beside a second form in one entry is refused — one entry, one form")
+        void judgeBesideASecondForm() {
+            assertRefused(judged("""
+                    - threshold: 0.9
+                      postconditions:
+                        - judge: safe-advice
+                          contains: "4"
+                    """, "- \"How much paracetamol can an adult take in a day?\""),
+                    "exactly one form");
+        }
+
+        @Test
+        @DisplayName("judge: takes a service name, nothing else")
+        void judgeOperand() {
+            assertRefused(judged("- { threshold: 0.9, judge: true }", "- \"Hello\""),
+                    "`judge:` names a service of type `language-model-judge`");
+            assertRefused(judged("- { threshold: 0.9, judge: \"\" }", "- \"Hello\""),
+                    "`judge:` names a service of type `language-model-judge`");
+        }
+
+        @Test
+        @DisplayName("a judged form beside an input with a media part is refused")
+        void mediaInput(@TempDir Path directory) throws IOException {
+            Files.write(directory.resolve("swatch.png"), new byte[] {1, 2, 3});
+            Path file = directory.resolve("contract.yaml");
+            Files.writeString(file, judged("- { threshold: 0.9, judge: safe-advice }", """
+                    - "Is paracetamol safe with alcohol?"
+                    - - text: "Is the medicine in this picture safe with alcohol?"
+                      - image: ./swatch.png
+                    """));
+            String text = Files.readString(file);
+
+            assertThatThrownBy(() -> ContractParser.parse(text, file))
+                    .isInstanceOf(ContractConfigurationException.class)
+                    .hasMessageContaining("inputs entry 2 has a media part")
+                    .hasMessageContaining("judges take text inputs in this version");
+        }
+
+        @Test
+        @DisplayName("a media input with no judged form in the contract still loads")
+        void mediaInputWithoutAJudge(@TempDir Path directory) throws IOException {
+            Files.write(directory.resolve("swatch.png"), new byte[] {1, 2, 3});
+            Path file = directory.resolve("contract.yaml");
+            Files.writeString(file, judged("- { threshold: 0.9, contains: \"a\" }", """
+                    - - text: "What colour dominates this image?"
+                      - image: ./swatch.png
+                    """));
+
+            assertThat(ContractParser.parse(Files.readString(file), file).inputs()).hasSize(1);
         }
     }
 }

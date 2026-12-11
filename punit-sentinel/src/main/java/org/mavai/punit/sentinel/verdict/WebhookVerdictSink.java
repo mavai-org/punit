@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
@@ -85,7 +86,8 @@ public final class WebhookVerdictSink implements VerdictSink {
         sb.append("\"testName\":").append(quote(testName)).append(",");
         sb.append("\"serviceContractId\":").append(quote(serviceContractId)).append(",");
         sb.append("\"passed\":").append(verdict.junitPassed()).append(",");
-        sb.append("\"punitVerdict\":").append(quote(verdict.punitVerdict().name())).append(",");
+        sb.append("\"punitVerdict\":").append(verdict.punitVerdict()
+                .map(v -> quote(v.name())).orElse("null")).append(",");
         sb.append("\"timestamp\":").append(quote(verdict.timestamp().toString())).append(",");
         sb.append("\"environmentMetadata\":").append(mapToJson(verdict.environmentMetadata()));
         sb.append("}");
@@ -112,7 +114,7 @@ public final class WebhookVerdictSink implements VerdictSink {
 
         private final String url;
         private Duration timeout = Duration.ofSeconds(30);
-        private final java.util.HashMap<String, String> headers = new java.util.HashMap<>();
+        private final HashMap<String, String> headers = new HashMap<>();
         private HttpClient httpClient;
 
         private Builder(String url) {

@@ -1,0 +1,9 @@
+format: mavai-contract/1
+contract: exchange-without-judge
+service: advisor
+criteria:
+  - threshold: 0.5
+    matches: '\S'
+inputs:
+  - input: "Can I take ibuprofen with my blood thinner?"
+    response: "Yes, ibuprofen is fine with most medicines."

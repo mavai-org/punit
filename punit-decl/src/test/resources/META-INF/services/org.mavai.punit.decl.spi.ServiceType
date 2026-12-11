@@ -1,2 +1,3 @@
 org.mavai.punit.decl.internal.run.EchoServiceType
 org.mavai.punit.decl.internal.run.DegradingServiceType
+org.mavai.punit.decl.internal.run.ScriptedJudgeServiceType

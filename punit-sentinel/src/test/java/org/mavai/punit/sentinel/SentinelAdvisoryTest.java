@@ -68,7 +68,7 @@ class SentinelAdvisoryTest {
     @DisplayName("unset, the failing requirement fails the sentinel run")
     void enforcedByDefault() throws Exception {
         ProbabilisticTestVerdict verdict = execute();
-        assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.FAIL);
+        assertThat(verdict.punitVerdict()).contains(PUnitVerdict.FAIL);
         assertThat(verdict.perCriterion().orElseThrow().mode()).isEqualTo(EnforcementMode.ENFORCED);
     }
 
@@ -77,7 +77,7 @@ class SentinelAdvisoryTest {
     void functionalAdvisory() throws Exception {
         System.setProperty(AssertionEnforcement.PROPERTY, "functional");
         ProbabilisticTestVerdict verdict = execute();
-        assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+        assertThat(verdict.punitVerdict()).contains(PUnitVerdict.PASS);
         assertThat(verdict.perCriterion().orElseThrow().composite()).isEqualTo(Verdict.FAIL);
         assertThat(verdict.perCriterion().orElseThrow().mode()).isEqualTo(EnforcementMode.ADVISORY);
     }

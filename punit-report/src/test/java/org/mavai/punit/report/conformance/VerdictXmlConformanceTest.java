@@ -344,7 +344,7 @@ class VerdictXmlConformanceTest {
                 functional, latency, statistics,
                 covariates, cost,
                 Optional.empty(), provenance, termination,
-                Map.of(), true, punitVerdict, verdictReason,
+                Map.of(), true, Optional.of(punitVerdict), verdictReason,
                 postconditionFailures);
     }
 

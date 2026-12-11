@@ -1,6 +1,9 @@
 package org.mavai.punit.api.criterion;
 
+import java.util.List;
 import java.util.Optional;
+
+import org.mavai.punit.api.judge.Judge;
 
 /**
  * A named, contract-level partition of the functional dimension. A
@@ -77,8 +80,8 @@ public interface Criterion<O> {
      * is declared — stated (never resolved) into the standings every
      * run surfaces, verbatim as the author spelled it.
      */
-    default java.util.Optional<OptionalSlack> optionalSlack() {
-        return java.util.Optional.empty();
+    default Optional<OptionalSlack> optionalSlack() {
+        return Optional.empty();
     }
 
     /**
@@ -107,6 +110,35 @@ public interface Criterion<O> {
      */
     default CriterionSampleResult evaluate(O value, Optional<O> expected) {
         return evaluate(value);
+    }
+
+    /**
+     * Evaluates one trial with its input at hand. A criterion with an
+     * input-aware or a judged check needs the input; the others ignore
+     * it, which is the default.
+     *
+     * @param trial the trial's input, as a contract supplies it
+     */
+    default CriterionSampleResult evaluate(O value, Optional<O> expected, TrialContext trial) {
+        return evaluate(value, expected);
+    }
+
+    /**
+     * The judges this criterion asks, in the order declared. Empty for
+     * a criterion with no judged check, which is the default.
+     */
+    default List<Judge> judges() {
+        return List.of();
+    }
+
+    /**
+     * The judges this criterion would ask about the trial's input, in
+     * the order declared: those of {@link #judges()} whose checks apply
+     * to the input. A judged check with a rubric source applies only to
+     * the inputs the source yields a rubric for.
+     */
+    default List<Judge> judgesFor(TrialContext trial) {
+        return judges();
     }
 
     /**

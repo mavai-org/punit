@@ -108,7 +108,7 @@ class SmokeNormativeIntentTest {
         assertThat(verdict.execution().samplesExecuted()).isEqualTo(97);
         assertThat(verdict.execution().plannedSamples()).isEqualTo(SAMPLES);
         assertThat(verdict.execution().intent()).isEqualTo(TestIntent.SMOKE);
-        assertThat(verdict.punitVerdict().name()).isEqualTo("PASS");
+        assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("PASS");
         assertThat(verdict.decision().decisionRule())
                 .contains(DecisionRule.COMPLIANCE_SMOKE_EXACT_BINOMIAL);
         CriterionRow row = onlyRow(verdict);
@@ -138,7 +138,7 @@ class SmokeNormativeIntentTest {
         assertThat(invocations).hasValue(4);
         assertThat(verdict.termination().reason()).isEqualTo(TerminationReason.IMPOSSIBILITY);
         assertThat(verdict.execution().intent()).isEqualTo(TestIntent.SMOKE);
-        assertThat(verdict.punitVerdict().name()).isEqualTo("FAIL");
+        assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("FAIL");
         assertThat(onlyRow(verdict).decisionRule())
                 .contains(DecisionRule.COMPLIANCE_SMOKE_EXACT_BINOMIAL);
     }
@@ -152,7 +152,7 @@ class SmokeNormativeIntentTest {
 
         ProbabilisticTestVerdict verdict = onlyRecord();
         assertThat(invocations).hasValue(SAMPLES);
-        assertThat(verdict.punitVerdict().name()).isEqualTo("PASS");
+        assertThat(verdict.punitVerdict().orElseThrow().name()).isEqualTo("PASS");
         assertThat(verdict.execution().successes()).isEqualTo(97);
     }
 

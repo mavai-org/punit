@@ -1,6 +1,7 @@
 package org.mavai.punit.internal.reporting;
 
 import java.io.PrintStream;
+import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.verdict.TerminationReason;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict;
 import org.mavai.punit.verdict.ProbabilisticTestVerdict.*;
@@ -40,8 +41,11 @@ public final class ConsoleVerdictSink implements VerdictSink {
         Termination term = verdict.termination();
         boolean passed = verdict.junitPassed();
 
-        String title = "VERDICT: " + (passed ? "PASS" : "FAIL")
-                + (exec.intent() == org.mavai.punit.api.TestIntent.SMOKE ? " (SMOKE)" : "");
+        // A run stopped on a judge defect has no verdict to head the block.
+        String title = verdict.stoppedOnJudgeDefect()
+                ? "NO VERDICT: " + verdict.verdictReason()
+                : "VERDICT: " + (passed ? "PASS" : "FAIL")
+                        + (exec.intent() == TestIntent.SMOKE ? " (SMOKE)" : "");
         String testName = verdict.identity().className() + "." + verdict.identity().methodName();
 
         StringBuilder sb = new StringBuilder();
@@ -89,12 +93,29 @@ public final class ConsoleVerdictSink implements VerdictSink {
         if (term.reason() != TerminationReason.COMPLETED) {
             sb.append(PUnitReporter.labelValueLn("Termination:", term.reason().getDescription()));
         }
+        if (verdict.stoppedOnJudgeDefect()) {
+            term.details().ifPresent(detail ->
+                    sb.append(PUnitReporter.labelValueLn("Stopped by:", detail)));
+        }
 
         // The postcondition standings — descriptive per-(input, check)
         // tallies, stated by the run; rendered verbatim, never derived.
         verdict.postconditionStandings().ifPresent(standings -> {
             for (String line : StandingsTextRenderer.render(standings)) {
                 sb.append(line).append('\n');
+            }
+        });
+
+        // What each criterion's judges did, with the judge's fingerprint.
+        verdict.perCriterion().ifPresent(perCriterion -> {
+            for (var row : perCriterion.criteria()) {
+                for (String line : JudgeTextRenderer.render(row.criterionId(), row.judges())) {
+                    sb.append(line).append('\n');
+                }
+                if (row.decidedByJudgeFailures()) {
+                    sb.append(JudgeTextRenderer.decidedByUndecided(row.criterionId(), row.judges()))
+                            .append('\n');
+                }
             }
         });
 

@@ -7,8 +7,9 @@ import org.mavai.outcome.Outcome;
  * A service definition resolved to a runnable configuration: the
  * per-sample invocation plus the resolved configuration's provenance
  * projection. One invocation, one request — the family's
- * sampling-independence rule binds implementations: no retries, no
- * caching, no request sophistication.
+ * sampling-independence rule binds implementations: no caching, no
+ * request sophistication, and no retry but the one a service's own
+ * configuration declares, which is then part of what the service is.
  */
 public interface ConfiguredService {
 

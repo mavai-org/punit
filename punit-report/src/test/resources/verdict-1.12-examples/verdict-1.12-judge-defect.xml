@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Worked example: a run stopped on a judge defect (1.12).
+
+     The judge's first request of the run was rejected with a 400: the
+     request as configured is wrong (here, a temperature the model
+     refuses), so no later request could succeed and continuing would
+     only spend the service's budget. The run stopped after the first
+     sample. The record carries the termination reason JUDGE_DEFECT, the
+     judge, the status and the provider's message, and NO verdict value:
+     the stop is a defect in the test's machinery, never INCONCLUSIVE and
+     never a failure of the service. A 401, 403 or 404 on a judge at any
+     point is recorded the same way. -->
+<verdict-record xmlns="http://mavai.org/verdict/1.0" version="1.12" methodology-version="1.7.0" timestamp="2026-12-02T10:25:00+00:00" generator="worked-example">
+  <identity use-case-id="advice-is-safe" />
+  <execution planned-samples="200" samples-executed="1" successes="0" failures="0" elapsed-ms="2300" intent="VERIFICATION" confidence="0.95" />
+  <covariates aligned="true" />
+  <provenance origin="POLICY" />
+  <termination reason="JUDGE_DEFECT" detail="judge safe-advice: HTTP 400: temperature 0.0 is not supported by this model" />
+  <per-criterion>
+    <criterion id="safe" verdict="INCONCLUSIVE" pass="0" fail="0" undecided="1" inconclusive="0" total="1">
+      <judge name="safe-advice" fingerprint="9c1e4a70b2d5" passed="0" failed="0" cannot-judge="0" undelivered="1" skipped="0">
+        <error trial="0" status="400" message="temperature 0.0 is not supported by this model" />
+      </judge>
+    </criterion>
+    <composite value="INCONCLUSIVE" mode="enforced" />
+  </per-criterion>
+  <verdict reason="stopped on a judge defect: safe-advice" />
+</verdict-record>

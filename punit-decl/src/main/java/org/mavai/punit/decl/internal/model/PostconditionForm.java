@@ -11,7 +11,8 @@ package org.mavai.punit.decl.internal.model;
  * multi-valued selection like the string forms, judging the selected
  * value itself, never a text projection — and the collective set forms,
  * which judge the whole selection at once and therefore require a
- * declared view and a {@code path:}.
+ * declared view and a {@code path:}. The judged form, {@code judge},
+ * hands its subject to a declared judge service, which answers for it.
  */
 public enum PostconditionForm {
     EQUALS("equals", Category.STRING),
@@ -33,9 +34,10 @@ public enum PostconditionForm {
     EQUALS_SET("equals-set", Category.COLLECTIVE),
     CONTAINS_SET("contains-set", Category.COLLECTIVE),
     COUNT_EQUALS("count-equals", Category.COLLECTIVE),
-    SET_OF("set-of", Category.COLLECTIVE);
+    SET_OF("set-of", Category.COLLECTIVE),
+    JUDGE("judge", Category.JUDGED);
 
-    private enum Category { STRING, STRUCTURAL, NUMERIC, SCALAR_VALUE, COLLECTIVE }
+    private enum Category { STRING, STRUCTURAL, NUMERIC, SCALAR_VALUE, COLLECTIVE, JUDGED }
 
     private final String key;
     private final Category category;
@@ -70,8 +72,13 @@ public enum PostconditionForm {
         return category == Category.COLLECTIVE;
     }
 
+    /** The judged form: a declared judge service answers for the subject. */
+    public boolean judged() {
+        return category == Category.JUDGED;
+    }
+
     /** Whether the form may carry a {@code path:} under a declared view. */
     public boolean pathCapable() {
-        return stringForm() || scalarValue() || collective();
+        return stringForm() || scalarValue() || collective() || judged();
     }
 }

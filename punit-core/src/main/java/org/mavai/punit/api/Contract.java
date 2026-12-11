@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -14,9 +15,13 @@ import org.mavai.outcome.Outcome.Ok;
 import org.mavai.punit.api.criterion.Criteria;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionDecl;
+import org.mavai.punit.api.criterion.CriterionDefectException;
 import org.mavai.punit.api.criterion.CriterionSampleResult;
 import org.mavai.punit.api.criterion.Decl;
+import org.mavai.punit.api.criterion.InputCheck;
 import org.mavai.punit.api.criterion.LatencyCriterion;
+import org.mavai.punit.api.criterion.RubricSource;
+import org.mavai.punit.api.criterion.TrialContext;
 
 /**
  * The operational layer of a service contract: how to invoke the service for
@@ -246,6 +251,51 @@ public interface Contract<I, O> {
     }
 
     /**
+     * How an input of this contract reads to a judge: what the service
+     * was sent, as text. Only a contract with a judged criterion is
+     * ever asked.
+     *
+     * <p>The default gives a {@code String} input as it is. A contract
+     * with any other input type and a judged criterion overrides this
+     * method, because only its author knows which part of a typed input
+     * the service was sent.
+     *
+     * @throws CriterionDefectException by default, for an input that is
+     *     not a {@code String}
+     */
+    default String judgedInput(I input) {
+        if (input instanceof String text) {
+            return text;
+        }
+        throw new CriterionDefectException(
+                "A judge is sent the input as text, and this contract's input is "
+                        + (input == null ? "null" : "a " + input.getClass().getSimpleName())
+                        + ". Override judgedInput(input) to return what the service was sent.");
+    }
+
+    /**
+     * A judge's rubric drawn from the input, for
+     * {@code judgedBy(judge, rubric(...))}. A judge given this source
+     * is asked only for the inputs it yields a rubric for.
+     *
+     * @param source gives an input's rubric, or {@code null} when the
+     *     input has none
+     */
+    default RubricSource rubric(Function<I, String> source) {
+        return RubricSource.of(this, source);
+    }
+
+    /**
+     * A deterministic check that sees the input as well as the value
+     * under check, for {@code where(name, perInput(...))}.
+     *
+     * @param <T> the type of the value under check
+     */
+    default <T> InputCheck<T> perInput(BiPredicate<I, T> check) {
+        return InputCheck.of(this, check);
+    }
+
+    /**
      * Run one sample. Postconditions are evaluated against the produced
      * value on apply-level success; skipped on apply-level failure.
      *
@@ -265,7 +315,7 @@ public interface Contract<I, O> {
             requireMatchingCompatible(input);
         }
         ClauseEvaluation clauseEvaluation = result instanceof Ok<O> ok
-                ? evaluateClauses(ok.value(), expected)
+                ? evaluateClauses(ok.value(), expected, trialContext(input))
                 : ClauseEvaluation.empty();   // postcondition evaluation skipped on apply-level failure
 
         return new ServiceContractOutcome<>(
@@ -301,7 +351,7 @@ public interface Contract<I, O> {
     private void requireMatchingCompatible(I input) {
         for (Criterion<O> criterion : effectiveCriteria()) {
             if (criterion.requiresExpected()) {
-                throw new IllegalStateException(
+                throw new CriterionDefectException(
                         "Criterion '" + criterion.id() + "' declares .matchedBy(...), "
                                 + "which requires the sampling's input type to implement "
                                 + "org.mavai.punit.api.Expected. The current input is of "
@@ -313,7 +363,11 @@ public interface Contract<I, O> {
         }
     }
 
-    private ClauseEvaluation evaluateClauses(O value, Optional<O> expected) {
+    private TrialContext trialContext(I input) {
+        return TrialContext.of(this, input, () -> judgedInput(input));
+    }
+
+    private ClauseEvaluation evaluateClauses(O value, Optional<O> expected, TrialContext trial) {
         // Walk criteria via per-sample evaluate(value). For each criterion
         // we get a two-valued CriterionSampleResult; the verdict path
         // (which consumes a flat List<PostconditionResult>) is fed the
@@ -328,7 +382,7 @@ public interface Contract<I, O> {
         List<PostconditionResult> flat = new ArrayList<>();
         List<CriterionSampleResult> perCriterion = new ArrayList<>();
         for (Criterion<O> criterion : effectiveCriteria()) {
-            CriterionSampleResult result = criterion.evaluate(value, expected);
+            CriterionSampleResult result = criterion.evaluate(value, expected, trial);
             perCriterion.add(result);
             // A transform / no-value FAIL carries a reason and no
             // postcondition results: synthesise a single failed

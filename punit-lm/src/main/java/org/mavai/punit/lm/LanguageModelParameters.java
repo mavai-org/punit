@@ -22,7 +22,33 @@ public record LanguageModelParameters(
         Boolean promptCaching,
         Map<String, Object> responseSchema,
         int maxTokens,
-        int deadlineMs) {
+        int deadlineMs,
+        Retry retry) {
+
+    /**
+     * A declared retry policy.
+     *
+     * @param attempts the requests made in all, the first included
+     * @param delayMs the fixed wait between attempts, in milliseconds;
+     *     zero when the next attempt follows at once
+     */
+    public record Retry(int attempts, int delayMs) {
+
+        public Retry {
+            if (attempts < 1) {
+                throw new IllegalArgumentException(
+                        "retry attempts count the first request, so at least 1: " + attempts);
+            }
+            if (delayMs < 0) {
+                throw new IllegalArgumentException("retry delay must not be negative: " + delayMs);
+            }
+        }
+
+        /** The policy on one line, as provenance records it. */
+        public String spelled() {
+            return "attempts=" + attempts + ";delay-ms=" + delayMs;
+        }
+    }
 
     /** The output-token ceiling when {@code max-tokens:} is unstated — format-normative. */
     public static final int DEFAULT_MAX_TOKENS = 4096;
@@ -60,17 +86,23 @@ public record LanguageModelParameters(
     }
 
     LanguageModelParameters withoutResponseSchema() {
+        return withResponseSchema(null);
+    }
+
+    LanguageModelParameters withResponseSchema(Map<String, Object> schema) {
         return new LanguageModelParameters(systemPrompt, provider, capabilities, model,
-                temperature, topP, thinking, promptCaching, null, maxTokens, deadlineMs);
+                temperature, topP, thinking, promptCaching, schema, maxTokens, deadlineMs, retry);
     }
 
     LanguageModelParameters withoutPromptCaching() {
         return new LanguageModelParameters(systemPrompt, provider, capabilities, model,
-                temperature, topP, thinking, null, responseSchema, maxTokens, deadlineMs);
+                temperature, topP, thinking, null, responseSchema, maxTokens, deadlineMs,
+                retry);
     }
 
     LanguageModelParameters withoutThinking() {
         return new LanguageModelParameters(systemPrompt, provider, capabilities, model,
-                temperature, topP, null, promptCaching, responseSchema, maxTokens, deadlineMs);
+                temperature, topP, null, promptCaching, responseSchema, maxTokens, deadlineMs,
+                retry);
     }
 }

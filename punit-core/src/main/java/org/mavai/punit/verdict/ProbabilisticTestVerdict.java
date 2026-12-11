@@ -5,10 +5,14 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.mavai.punit.api.TestIntent;
+import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.FailureCount;
+import org.mavai.punit.api.spec.PostconditionStandings;
+import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.verdict.TokenMode;
 import org.mavai.punit.verdict.ExpirationStatus;
 import org.mavai.punit.verdict.TerminationReason;
@@ -41,16 +45,24 @@ public record ProbabilisticTestVerdict(
         Termination termination,
         Map<String, String> environmentMetadata,
         boolean junitPassed,
-        PUnitVerdict punitVerdict,
+        Optional<PUnitVerdict> punitVerdict,
         String verdictReason,
         Map<String, FailureCount> postconditionFailures,
         Optional<PerCriterionStructure> perCriterion,
-        Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings,
+        Optional<PostconditionStandings> postconditionStandings,
         TestDecision decision
 ) {
 
     public ProbabilisticTestVerdict {
         decision = decision != null ? decision : TestDecision.NONE;
+        Objects.requireNonNull(punitVerdict, "punitVerdict");
+        boolean stopped = termination != null
+                && termination.reason() == TerminationReason.JUDGE_DEFECT;
+        if (punitVerdict.isEmpty() != stopped) {
+            throw new IllegalArgumentException(stopped
+                    ? "a run a judge's defect stopped has no verdict"
+                    : "a record has a verdict unless a judge's defect stopped its run");
+        }
         // Preserve insertion order — clauses appear in the order the
         // contract declared them. Map.copyOf does not guarantee order;
         // unmodifiableMap(LinkedHashMap) does.
@@ -75,6 +87,15 @@ public record ProbabilisticTestVerdict(
     }
 
     /**
+     * Whether the run stopped on a judge that could not be used as
+     * configured. Exactly such a record has no verdict: its
+     * {@link #punitVerdict()} is empty.
+     */
+    public boolean stoppedOnJudgeDefect() {
+        return termination.reason() == TerminationReason.JUDGE_DEFECT;
+    }
+
+    /**
      * Constructor for the shape that predates the decision behind the
      * verdict; defaults it to {@link TestDecision#NONE}.
      */
@@ -93,11 +114,11 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures,
             Optional<PerCriterionStructure> perCriterion,
-            Optional<org.mavai.punit.api.spec.PostconditionStandings> postconditionStandings) {
+            Optional<PostconditionStandings> postconditionStandings) {
         this(correlationId, timestamp, identity, execution, functional, latency,
                 statistics, covariates, cost, pacing, provenance, termination,
                 environmentMetadata, junitPassed, punitVerdict, verdictReason,
@@ -123,7 +144,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures,
             Optional<PerCriterionStructure> perCriterion) {
@@ -154,7 +175,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason,
             Map<String, FailureCount> postconditionFailures) {
         this(correlationId, timestamp, identity, execution, functional, latency,
@@ -183,7 +204,7 @@ public record ProbabilisticTestVerdict(
             Termination termination,
             Map<String, String> environmentMetadata,
             boolean junitPassed,
-            PUnitVerdict punitVerdict,
+            Optional<PUnitVerdict> punitVerdict,
             String verdictReason) {
         this(correlationId, timestamp, identity, execution, functional, latency,
                 statistics, covariates, cost, pacing, provenance, termination,
@@ -313,8 +334,8 @@ public record ProbabilisticTestVerdict(
             long maxMs,
             List<String> caveats,
             String basis,
-            Optional<org.mavai.punit.api.spec.Verdict> verdict,
-            Optional<org.mavai.punit.api.spec.EnforcementMode> mode,
+            Optional<Verdict> verdict,
+            Optional<EnforcementMode> mode,
             List<LatencyEvaluation> evaluations
     ) {
         public LatencyDimension {

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.function.Supplier;
 
 import org.mavai.punit.api.TestIntent;
@@ -31,6 +32,7 @@ import org.mavai.punit.statistics.Methodology;
 import org.mavai.punit.statistics.RegressionRule;
 import org.mavai.punit.statistics.RuleVerdict;
 import org.mavai.punit.statistics.StatisticalDefaults;
+import org.mavai.punit.statistics.UndecidedTrials;
 
 /**
  * A Bernoulli pass-rate criterion. Reads {@link PassRateStatistics}
@@ -425,9 +427,11 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
             // Zero apply failures on this synthetic row: run-level
             // failures already include every apply failure, so restating
             // them would count them twice in the denominator.
+            // The summary counts a trial no judge decided among its
+            // successes; here it is its own count.
             return List.of(new CriterionSampleCounts(
-                    only.criterionId(), summary.successes(), summary.failures(),
-                    only.transformFail(), 0));
+                    only.criterionId(), summary.successes() - only.undecided(),
+                    summary.failures(), only.transformFail(), 0, only.undecided()));
         }
         if (!recorded.isEmpty()) {
             return recorded;
@@ -456,7 +460,8 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
             int plannedSize) {
         String id = counts.criterionId();
         int successes = counts.pass();
-        int total = counts.pass() + counts.fail();
+        int undecided = counts.undecided();
+        int total = counts.total();
         double observed = total == 0 ? 0.0 : (double) successes / total;
         Kind kind = kindOf(posture);
         Map<String, Object> decision = new LinkedHashMap<>();
@@ -468,14 +473,30 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         if (kind == Kind.ZERO_FAILURES) {
             ThresholdOrigin zfOrigin = posture.origin().orElse(
                     mode == Mode.ZERO_FAILURES ? origin : ThresholdOrigin.POLICY);
-            Verdict v = total == 0 ? Verdict.INCONCLUSIVE
-                    : counts.fail() == 0 ? Verdict.PASS : Verdict.FAIL;
+            // A failed trial fails the criterion whatever the undecided
+            // trials. With none failed, an undecided trial is a failure
+            // under one count and a pass under the other.
+            Verdict asFails = verdictOf(
+                    UndecidedTrials.zeroFailures(counts.fail() + undecided, total));
+            Verdict asPasses = verdictOf(UndecidedTrials.zeroFailures(counts.fail(), total));
+            boolean undecidedDecides = asFails != asPasses;
+            Verdict v = verdictOf(UndecidedTrials.bothWays(
+                    ruleVerdictOf(asFails), ruleVerdictOf(asPasses)));
             decision.put("origin", zfOrigin.name());
             decision.put(CRITERION_MODE_KEY, OBSERVATIONAL);
+            if (undecided > 0) {
+                decision.put(UNDECIDED_KEY, undecided);
+                decision.put(VERDICT_UNDECIDED_AS_FAILS_KEY, asFails.name());
+                decision.put(VERDICT_UNDECIDED_AS_PASSES_KEY, asPasses.name());
+            }
+            if (undecidedDecides) {
+                decision.put(INCONCLUSIVE_CAUSE_KEY, DECIDED_BY_JUDGE_FAILURES);
+            }
             return Optional.of(new Judged(id, v, Double.NaN, decision, String.format(
                     "%s: zero-failures (origin=%s); failures=%d "
-                            + "(of which transform/no-value=%d) over %d samples → %s",
-                    id, zfOrigin, counts.fail(), counts.transformFail(), total, v)));
+                            + "(of which transform/no-value=%d)%s over %d samples → %s",
+                    id, zfOrigin, counts.fail(), counts.transformFail(),
+                    undecided > 0 ? ", undecided=" + undecided : "", total, v)));
         }
 
         double criterionConfidence = confidenceFor(id, posture);
@@ -484,10 +505,88 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         decision.put("alpha", alpha);
 
         if (kind == Kind.COMPLIANCE) {
-            return Optional.of(judgeCompliance(id, successes, total, Math.max(total, plannedSize),
-                    posture, alpha, intent, decision));
+            Judged asFails = judgeCompliance(id, successes, total, Math.max(total, plannedSize),
+                    posture, alpha, intent, decision);
+            if (undecided == 0) {
+                return Optional.of(asFails);
+            }
+            Judged asPasses = judgeCompliance(id, successes + undecided, total,
+                    Math.max(total, plannedSize), posture, alpha, intent,
+                    new LinkedHashMap<>(decision));
+            return Optional.of(bothWays(asFails, asPasses, undecided, 0));
         }
-        return judgeRegression(id, successes, total, posture, alpha, baselineMap, isK1, decision);
+        int baselineUndecided = baselineFor(id, baselineMap, isK1)
+                .map(PassRateStatistics::undecided).orElse(0);
+        Optional<Judged> asFails = judgeRegression(
+                id, successes, total, posture, alpha, baselineMap, isK1, decision, true);
+        if (asFails.isEmpty() || (undecided == 0 && baselineUndecided == 0)) {
+            return asFails;
+        }
+        Optional<Judged> asPasses = judgeRegression(
+                id, successes + undecided, total, posture, alpha, baselineMap, isK1,
+                new LinkedHashMap<>(decision), false);
+        return Optional.of(bothWays(asFails.get(), asPasses.orElseThrow(), undecided,
+                baselineUndecided));
+    }
+
+    /**
+     * The verdict of a criterion with undecided trials. The criterion's
+     * own rule has decided twice: with the undecided trials counted as
+     * fails, and with them counted as passes. Where the two agree, that
+     * is the verdict; where they differ, the judge's failures decide
+     * the outcome and the verdict is INCONCLUSIVE.
+     */
+    private static Judged bothWays(
+            Judged asFails, Judged asPasses, int undecided, int baselineUndecided) {
+        Map<String, Object> decision = new LinkedHashMap<>(asFails.decision());
+        decision.put(UNDECIDED_KEY, undecided);
+        if (baselineUndecided > 0) {
+            decision.put("baselineUndecided", baselineUndecided);
+        }
+        decision.put(VERDICT_UNDECIDED_AS_FAILS_KEY, asFails.verdict().name());
+        decision.put(VERDICT_UNDECIDED_AS_PASSES_KEY, asPasses.verdict().name());
+        decision.put(SAME_BAR_BOTH_WAYS_KEY, sameBar(asFails, asPasses));
+        String counted = baselineUndecided > 0
+                ? undecided + " undecided here and " + baselineUndecided + " in the baseline"
+                : undecided + " undecided";
+        Verdict verdict = verdictOf(UndecidedTrials.bothWays(
+                ruleVerdictOf(asFails.verdict()), ruleVerdictOf(asPasses.verdict())));
+        if (asFails.verdict() == asPasses.verdict()) {
+            return new Judged(asFails.id(), verdict, asFails.threshold(), decision,
+                    asFails.explanation() + " (" + counted + ": the same verdict with them "
+                            + "counted as fails and as passes)");
+        }
+        decision.put(INCONCLUSIVE_CAUSE_KEY, DECIDED_BY_JUDGE_FAILURES);
+        return new Judged(asFails.id(), verdict, asFails.threshold(), decision,
+                String.format(
+                        "%s: INCONCLUSIVE, decided by judge failures (%s: %s with them counted "
+                                + "as fails, %s with them counted as passes)",
+                        asFails.id(), counted, asFails.verdict(), asPasses.verdict()));
+    }
+
+    /**
+     * Whether the two decisions were held to the same threshold and the
+     * same required count. Against a baseline with undecided trials of
+     * its own they need not be.
+     */
+    private static boolean sameBar(Judged asFails, Judged asPasses) {
+        return Double.compare(asFails.threshold(), asPasses.threshold()) == 0
+                && asFails.requiredCount().equals(asPasses.requiredCount());
+    }
+
+    private static Optional<PassRateStatistics> baselineFor(
+            String id, PerCriterionPassRateStatistics baselineMap, boolean isK1) {
+        if (baselineMap == null) {
+            return Optional.empty();
+        }
+        PassRateStatistics baseline = baselineMap.byCriterion().get(id);
+        if (baseline == null && isK1 && baselineMap.byCriterion().size() == 1) {
+            // K=1 isomorphism: a single-entry baseline matches the single
+            // run-side criterion even when their ids differ (older
+            // baselines were written under the legacy id "contract").
+            baseline = baselineMap.byCriterion().values().iterator().next();
+        }
+        return Optional.ofNullable(baseline);
     }
 
     /**
@@ -532,7 +631,8 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         return new Judged(id, v, requirement, decision, String.format(
                 "%s: successes=%d of %d vs %s (compliance/exact-binomial, requirement=%.4f, "
                         + "alpha=%s, origin=%s) → %s",
-                id, successes, total, artefact, requirement, alpha, reqOrigin, v));
+                id, successes, total, artefact, requirement, alpha, reqOrigin, v),
+                d.minimumPassing());
     }
 
     /**
@@ -559,20 +659,15 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         return new Judged(id, v, requirement, decision, String.format(
                 "%s: successes=%d of %d vs %s (compliance/smoke-exact-binomial, intent=SMOKE, "
                         + "requirement=%.4f, alpha=%s, origin=%s) → %s",
-                id, successes, total, artefact, requirement, alpha, reqOrigin, v));
+                id, successes, total, artefact, requirement, alpha, reqOrigin, v),
+                OptionalInt.of(d.requiredPass()));
     }
 
     private Optional<Judged> judgeRegression(
             String id, int successes, int total, CriterionPosture posture, double alpha,
             PerCriterionPassRateStatistics baselineMap, boolean isK1,
-            Map<String, Object> decision) {
-        PassRateStatistics baseline = baselineMap == null ? null : baselineMap.byCriterion().get(id);
-        if (baseline == null && isK1 && baselineMap != null && baselineMap.byCriterion().size() == 1) {
-            // K=1 isomorphism: a single-entry baseline matches the single
-            // run-side criterion even when their ids differ (older
-            // baselines were written under the legacy id "contract").
-            baseline = baselineMap.byCriterion().values().iterator().next();
-        }
+            Map<String, Object> decision, boolean baselineUndecidedAsPasses) {
+        PassRateStatistics baseline = baselineFor(id, baselineMap, isK1).orElse(null);
         decision.put("origin", ThresholdOrigin.EMPIRICAL.name());
         if (baseline == null) {
             if (isK1) {
@@ -582,7 +677,10 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
                     id + ": INCONCLUSIVE (no baseline entry for this criterion)"));
         }
         int baselineTrials = baseline.sampleCount();
-        int baselineSuccesses = (int) Math.round(baseline.observedPassRate() * baselineTrials);
+        // The baseline's rate counts its undecided trials as fails. The
+        // count least favourable to the service counts them as passes.
+        int baselineSuccesses = UndecidedTrials.baselineSuccesses(baseline.observedPassRate(),
+                baselineTrials, baseline.undecided(), baselineUndecidedAsPasses);
         decision.put("baselineSampleCount", baselineTrials);
         decision.put("baselineSuccesses", baselineSuccesses);
         decision.put("baselineRate", baseline.observedPassRate());
@@ -604,7 +702,7 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
                 "%s: successes=%d of %d vs cutoff=%d (regression/fisher against baseline "
                         + "%d of %d, alpha=%s) → %s",
                 id, successes, total, derivation.cutoff(), baselineSuccesses, baselineTrials,
-                alpha, v)));
+                alpha, v), OptionalInt.of(derivation.cutoff())));
     }
 
     /**
@@ -698,6 +796,14 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         return confidence;
     }
 
+    private static RuleVerdict ruleVerdictOf(Verdict verdict) {
+        return switch (verdict) {
+            case PASS -> RuleVerdict.PASS;
+            case FAIL -> RuleVerdict.FAIL;
+            case INCONCLUSIVE -> RuleVerdict.INCONCLUSIVE;
+        };
+    }
+
     private static Verdict verdictOf(RuleVerdict verdict) {
         return switch (verdict) {
             case PASS -> Verdict.PASS;
@@ -774,13 +880,61 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
         }
     }
 
+    /** A stopped run decides nothing; a zero-failures criterion is still observational. */
+    @Override
+    public Optional<CriterionResult> stoppedRecord(Map<String, CriterionPosture> postures) {
+        Map<String, Object> decisions = new LinkedHashMap<>();
+        postures.forEach((id, posture) -> {
+            if (kindOf(posture) == Kind.ZERO_FAILURES) {
+                decisions.put(id, Map.of(CRITERION_MODE_KEY, OBSERVATIONAL));
+            }
+        });
+        return Optional.of(inconclusive("the run stopped before the criterion was decided",
+                Map.of("decisionsByCriterion", decisions)));
+    }
+
     private CriterionResult inconclusive(String reason, Map<String, Object> detail) {
         return new CriterionResult(NAME, Verdict.INCONCLUSIVE, reason, detail);
     }
 
     /** One methodology criterion judged under its rule. */
+    private static final String UNDECIDED_KEY = "undecided";
+    private static final String VERDICT_UNDECIDED_AS_FAILS_KEY = "verdictUndecidedAsFails";
+    private static final String VERDICT_UNDECIDED_AS_PASSES_KEY = "verdictUndecidedAsPasses";
+
+    /**
+     * Key of a decision's cause of INCONCLUSIVE, stated only with the
+     * value {@link #DECIDED_BY_JUDGE_FAILURES}.
+     */
+    public static final String INCONCLUSIVE_CAUSE_KEY = "inconclusiveCause";
+
+    /**
+     * The {@link #INCONCLUSIVE_CAUSE_KEY} value of a criterion whose
+     * rule gave different results with the undecided trials counted as
+     * fails and as passes.
+     */
+    public static final String DECIDED_BY_JUDGE_FAILURES = "decided-by-judge-failures";
+
+    /**
+     * Key of a decision's statement, on a criterion decided both ways,
+     * of whether both decisions were held to the same threshold and
+     * required count.
+     */
+    public static final String SAME_BAR_BOTH_WAYS_KEY = "sameBarBothWays";
+
+    /**
+     * One decision of a criterion.
+     *
+     * @param requiredCount the count of passing trials the rule required,
+     *     where a count decided: the cutoff, k_min or the required pass
+     */
     private record Judged(
             String id, Verdict verdict, double threshold,
-            Map<String, Object> decision, String explanation) {
+            Map<String, Object> decision, String explanation, OptionalInt requiredCount) {
+
+        Judged(String id, Verdict verdict, double threshold,
+                Map<String, Object> decision, String explanation) {
+            this(id, verdict, threshold, decision, explanation, OptionalInt.empty());
+        }
     }
 }

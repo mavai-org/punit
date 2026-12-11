@@ -1,0 +1,70 @@
+package org.mavai.punit.decl.internal.run;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.mavai.punit.decl.ContractConfigurationException;
+import org.mavai.punit.decl.spi.ConfiguredJudge;
+import org.mavai.punit.decl.spi.ConfiguredService;
+
+/**
+ * Resolves the judges a contract names with {@code judge:} against the
+ * services file, and remembers which ones the contract uses.
+ */
+final class JudgeResolver {
+
+    private final ServicesResolver services;
+    private final Map<String, ConfiguredJudge> used = new LinkedHashMap<>();
+
+    JudgeResolver(ServicesResolver services) {
+        this.services = services;
+    }
+
+    /** A resolver for a contract loaded with no services file: every judge is undeclared. */
+    static JudgeResolver withoutServices() {
+        return new JudgeResolver(null);
+    }
+
+    /**
+     * The judge a {@code judge:} value names.
+     *
+     * @throws ContractConfigurationException when no service of that
+     *     name is declared, or the service is not a judge
+     */
+    ConfiguredJudge judge(String name) {
+        ConfiguredJudge known = used.get(name);
+        if (known != null) {
+            return known;
+        }
+        if (services == null || !services.isDefined(name)) {
+            throw new ContractConfigurationException(
+                    "`judge: " + name + "` names no service — declare '" + name
+                            + "' in mavai-services.yaml as a judge");
+        }
+        ConfiguredService service = services.lookup(name);
+        if (!(service instanceof ConfiguredJudge judge)) {
+            throw new ContractConfigurationException(
+                    "`judge: " + name + "` names a service of type '" + services.typeOf(name)
+                            + "', which is not a judge");
+        }
+        used.put(name, judge);
+        return judge;
+    }
+
+    /** The judges the contract uses, by name, in the order first named. */
+    Map<String, ConfiguredJudge> used() {
+        return Collections.unmodifiableMap(used);
+    }
+
+    /**
+     * One identity entry per judge used: {@code judge:<name>} with the
+     * judge's fingerprint. A baseline made with one judge then never
+     * matches a test that used another.
+     */
+    Map<String, String> covariates() {
+        Map<String, String> covariates = new LinkedHashMap<>();
+        used.forEach((name, judge) ->
+                covariates.put("judge:" + name, judge.instrument().fingerprint()));
+        return covariates;
+    }
+}

@@ -1,5 +1,6 @@
 package org.mavai.punit.internal.reporting;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -99,6 +100,8 @@ public final class TransparentStatsRenderer {
 
         renderPostconditionFailures(sb, result.failuresByPostcondition());
 
+        renderJudges(sb, result);
+
         if (!result.warnings().isEmpty()) {
             sb.append("  Notes\n");
             for (String warning : result.warnings()) {
@@ -117,6 +120,21 @@ public final class TransparentStatsRenderer {
      * The test verdict's header: the two dimensions, what decided a FAIL
      * or an INCONCLUSIVE, and the union-bound envelopes by direction.
      */
+    /** Each criterion's judges: fingerprint, counts and what calls for investigation. */
+    private static void renderJudges(StringBuilder sb, ProbabilisticTestResult result) {
+        List<String> lines = new ArrayList<>();
+        for (var row : result.perCriterionEvaluation().perCriterionVerdicts()) {
+            lines.addAll(JudgeTextRenderer.render(
+                    row.criterionId(), result.judging().judges(row.criterionId())));
+        }
+        if (lines.isEmpty()) {
+            return;
+        }
+        sb.append("  Judges\n");
+        lines.forEach(line -> sb.append("    ").append(line).append('\n'));
+        sb.append('\n');
+    }
+
     /** " (advisory; does not fail the test)" for an advisory dimension, else nothing. */
     private static String modeSuffix(Optional<EnforcementMode> mode) {
         return mode.filter(m -> m == EnforcementMode.ADVISORY).isPresent()

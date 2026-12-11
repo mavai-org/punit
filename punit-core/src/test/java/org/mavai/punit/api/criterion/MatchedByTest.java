@@ -101,16 +101,6 @@ class MatchedByTest {
         assertThat(r.description()).isEqualTo("label");
     }
 
-    @Test
-    @DisplayName("Postcondition.Matching.evaluate(value) throws — interface method requires expected; engine must pattern-match")
-    void matchingEvaluateByValueAloneThrows() {
-        Postcondition.Matching<String> m = new Postcondition.Matching<>(
-                "label", ValueMatcher.equality());
-
-        assertThatExceptionOfType(IllegalStateException.class)
-                .isThrownBy(() -> m.evaluate("a"))
-                .withMessageContaining("Matching postcondition");
-    }
 
     @Test
     @DisplayName(".matchedByEquality returns a MatchingDecl that lowers to a DirectCriterion with one Matching postcondition")

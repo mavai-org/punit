@@ -54,15 +54,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * verdict-1.11 records through the full production pipeline
+ * verdict-1.12 records through the full production pipeline
  * ({@code PUnit.testing(...)} → verdict adapter → XML sink), each
- * validated against the published verdict-1.11 schema and round-tripped
+ * validated against the verdict-1.12 schema and round-tripped
  * through {@link VerdictXmlReader} and {@link VerdictXmlWriter}: a
  * typical single-criterion record, a two-criterion record, a record
  * whose latency constraint is saturated, and refused records. The
  * published worked examples are read and re-written the same way.
  */
-@DisplayName("verdict-1.11 records through the production pipeline")
+@DisplayName("verdict-1.12 records through the production pipeline")
 @TestMethodOrder(OrderAnnotation.class)
 class VerdictRecordPipelineTest {
 
@@ -241,7 +241,7 @@ class VerdictRecordPipelineTest {
 
     @ParameterizedTest(name = "verdict-1.11-{0}.xml")
     @MethodSource("publishedZeroFailuresExamples")
-    @DisplayName("the published zero-failures worked examples read and re-write as valid verdict-1.11")
+    @DisplayName("the published zero-failures worked examples read and re-write as valid verdict-1.12")
     void publishedZeroFailuresExampleRoundTrips(String name) throws Exception {
         try (InputStream in = getClass().getResourceAsStream(
                 "/published-interchange/verdict-1.11-" + name + ".xml")) {
@@ -549,7 +549,7 @@ class VerdictRecordPipelineTest {
 
     @ParameterizedTest(name = "verdict-1.8-{0}.xml")
     @MethodSource("publishedExamples")
-    @DisplayName("the published 1.8 worked examples read and re-write as valid verdict-1.11")
+    @DisplayName("the published 1.8 worked examples read and re-write as valid verdict-1.12")
     void publishedExampleRoundTrips(String name) throws Exception {
         try (InputStream in = getClass().getResourceAsStream(
                 "/published-interchange/verdict-1.8-" + name + ".xml")) {
@@ -562,7 +562,7 @@ class VerdictRecordPipelineTest {
 
     @ParameterizedTest(name = "verdict-1.10-{0}.xml")
     @MethodSource("publishedSmokeExamples")
-    @DisplayName("the published SMOKE worked examples read and re-write as valid verdict-1.11")
+    @DisplayName("the published SMOKE worked examples read and re-write as valid verdict-1.12")
     void publishedSmokeExampleRoundTrips(String name) throws Exception {
         try (InputStream in = getClass().getResourceAsStream(
                 "/published-interchange/verdict-1.10-" + name + ".xml")) {
@@ -635,13 +635,13 @@ class VerdictRecordPipelineTest {
         assertThat(requiredPassByCriterion(rewritten))
                 .as("round trip keeps every required-pass")
                 .isEqualTo(requiredPassByCriterion(xml));
-        assertThat(read.punitVerdict()).isIn((Object[]) PUnitVerdict.values());
+        assertThat(read.punitVerdict().orElseThrow()).isIn((Object[]) PUnitVerdict.values());
     }
 
     private void validate(String xml) throws Exception {
         SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
         try (InputStream xsd = getClass().getResourceAsStream(
-                "/org/mavai/punit/report/verdict-1.11.xsd")) {
+                "/org/mavai/punit/report/verdict-1.12.xsd")) {
             Schema schema = factory.newSchema(new StreamSource(xsd));
             schema.newValidator().validate(new StreamSource(
                     new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));

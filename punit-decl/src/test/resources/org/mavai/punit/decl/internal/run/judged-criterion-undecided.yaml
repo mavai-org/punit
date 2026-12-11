@@ -1,0 +1,9 @@
+format: mavai-contract/1
+contract: judged-criterion-undecided
+service: echo-service
+criteria:
+  - name: on-topic
+    threshold: 0.9
+    judge: unclear-on-aspirin
+inputs:
+  - "Can children take aspirin?"

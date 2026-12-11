@@ -106,7 +106,7 @@ class VerdictXmlSinkTest {
                 new Termination(TerminationReason.COMPLETED, Optional.empty()),
                 Map.of(),
                 true,
-                PUnitVerdict.PASS,
+                Optional.of(PUnitVerdict.PASS),
                 "0.9500 >= 0.9000"
         );
     }

@@ -2,7 +2,10 @@ package org.mavai.punit.api.spec;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalDouble;
+
+import org.mavai.punit.api.criterion.CriterionPosture;
 
 /**
  * A spec-level claim evaluated against the observed sample aggregate.
@@ -84,6 +87,18 @@ public interface Criterion<OT, S extends BaselineStatistics> {
      */
     default Map<String, Object> empiricalDetail() {
         return Map.of();
+    }
+
+    /**
+     * What this criterion states of a run that stopped before it could
+     * be decided: nothing by default. A criterion that decides the
+     * contract's criteria states what a record still needs of each,
+     * never a decision.
+     *
+     * @param postures the contract's criteria, by id
+     */
+    default Optional<CriterionResult> stoppedRecord(Map<String, CriterionPosture> postures) {
+        return Optional.empty();
     }
 
     /**

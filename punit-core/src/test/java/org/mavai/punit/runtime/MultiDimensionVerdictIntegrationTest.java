@@ -137,7 +137,7 @@ class MultiDimensionVerdictIntegrationTest {
 
         ProbabilisticTestVerdict verdict = runAndAdapt(spec);
 
-        assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.PASS);
+        assertThat(verdict.punitVerdict()).contains(PUnitVerdict.PASS);
         assertThat(verdict.functional()).isPresent();
         assertThat(verdict.functional().get().passRate())
                 .as("functional dimension passes at the declared threshold")
@@ -155,7 +155,7 @@ class MultiDimensionVerdictIntegrationTest {
 
         ProbabilisticTestVerdict verdict = runAndAdapt(spec);
 
-        assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.FAIL);
+        assertThat(verdict.punitVerdict()).contains(PUnitVerdict.FAIL);
         assertThat(verdict.functional()).isPresent();
         assertThat(verdict.functional().get().passRate())
                 .as("functional dimension fails its threshold")
@@ -177,7 +177,7 @@ class MultiDimensionVerdictIntegrationTest {
 
         ProbabilisticTestVerdict verdict = runAndAdapt(spec);
 
-        assertThat(verdict.punitVerdict()).isEqualTo(PUnitVerdict.FAIL);
+        assertThat(verdict.punitVerdict()).contains(PUnitVerdict.FAIL);
         assertThat(verdict.functional()).isPresent();
         assertThat(verdict.functional().get().passRate())
                 .as("functional dimension passes — latency drove the composite FAIL")
