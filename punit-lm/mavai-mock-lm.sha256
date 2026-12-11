@@ -1,0 +1,8 @@
+# SHA-256 of each mavai-mock-lm release binary the mock-server tests may
+# download, one line per platform in sha256sum's format:
+#
+#   <64 hexadecimal characters>  mavai-mock-lm-<target>[.exe]
+#
+# <target> is the Rust target triple of the release asset. The lines are for
+# the version mavaiMockLmVersion names in gradle.properties and move with it.
+# No release exists yet, so there are no lines.

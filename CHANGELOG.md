@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Tests against the mock language-model server.** `punit-lm` gains the
+  test task `mockServerTest`, part of `check`: punit's judge and
+  language-model service against `mavai-mock-lm`, configured by mavai-R's
+  `mock/judged.yaml`. They cover the golden judge requests, a rubric that
+  never reaches the service, retry and the stop rule, undecided trials, and
+  a judge's tokens and time kept apart from the service's. The build
+  downloads the pinned server and checks its SHA-256, or runs the binary
+  `MAVAI_MOCK_LM_BIN` names; a build that cannot obtain it fails.
+
 ## [0.17.0] - 2026-12-09
 
 Judged criteria: a contract can hand a decision that no comparison can
