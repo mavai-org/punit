@@ -230,14 +230,14 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
 
         private final Judge judge;
         private final Function<T, String> response;
-        private final RubricSource rubric;   // null: the judge takes no rubric
+        private final Optional<RubricSource> rubric;
         private final boolean required;
 
-        private Judged(Judge judge, Function<T, String> response, RubricSource rubric,
-                boolean required) {
+        private Judged(Judge judge, Function<T, String> response,
+                Optional<RubricSource> rubric, boolean required) {
             this.judge = Objects.requireNonNull(judge, "judge");
             this.response = Objects.requireNonNull(response, "response");
-            this.rubric = rubric;
+            this.rubric = Objects.requireNonNull(rubric, "rubric");
             this.required = required;
         }
 
@@ -249,7 +249,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
          *     is sent, as text
          */
         public static <T> Judged<T> by(Judge judge, Function<T, String> response) {
-            return new Judged<>(judge, response, null, true);
+            return new Judged<>(judge, response, Optional.empty(), true);
         }
 
         /**
@@ -258,8 +258,8 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
          */
         public static <T> Judged<T> by(Judge judge, Function<T, String> response,
                 RubricSource rubric) {
-            Objects.requireNonNull(rubric, "rubric");
-            return new Judged<>(judge, response, rubric, true);
+            return new Judged<>(judge, response,
+                    Optional.of(Objects.requireNonNull(rubric, "rubric")), true);
         }
 
         /**
@@ -272,8 +272,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
          */
         public static <T> Judged<T> of(Judge judge, Function<T, String> response,
                 Optional<RubricSource> rubric, boolean required) {
-            Objects.requireNonNull(rubric, "rubric");
-            return new Judged<>(judge, response, rubric.orElse(null), required);
+            return new Judged<>(judge, response, rubric, required);
         }
 
         /** The judge this check is put to. */
@@ -288,7 +287,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
 
         /** Where the judge's rubric comes from; empty when it takes none. */
         public Optional<RubricSource> rubric() {
-            return Optional.ofNullable(rubric);
+            return rubric;
         }
 
         @Override

@@ -143,8 +143,13 @@ carry them.
 - **`PostconditionResult` is a sealed type of two kinds.** `Checked` is the
   result of a check that is not judged (`description`, `outcome`,
   `required`, as the record had); `Judged` is the result of a judged check,
-  whose `JudgeFinding` decides its `status()` and which states a `reason`
-  only for a fail, a cannot-judge or an undelivered judgement. A skipped or
+  whose `JudgeFinding` decides its `status()`. The finding's `ending()` is
+  a sealed `JudgeFinding.Ending`: `Failed`, `CannotJudge` and `Undelivered`
+  carry their reason (the judge's explanation, or the failed delivery);
+  `Passed` and `Skipped` carry none, so a reason cannot be missing or
+  misplaced. `kind()` is derived from the ending, and `Judged.reason()`
+  reads the ending's reason. `Postcondition.Judged` holds its rubric source
+  as an `Optional`. A skipped or
   undecided judged check is no longer stored as a failed outcome:
   `failure()`, `failureReason()` and `failureName()` are empty for it.
   Construct a plain result with `new PostconditionResult.Checked(...)` or

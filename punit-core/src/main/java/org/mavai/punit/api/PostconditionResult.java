@@ -14,9 +14,9 @@ import org.mavai.punit.api.judge.JudgeFinding;
  * <p>A result is one of two kinds. A {@link Checked} result is that of a
  * check that is not judged: its outcome says whether it held. A
  * {@link Judged} result is that of a check put to a judge: the judge's
- * {@link JudgeFinding finding} says how it ended, and the result carries
- * a reason only where the finding calls for one. Each kind has one
- * source for its {@link Status}.
+ * {@link JudgeFinding finding} says how it ended, and carries a reason
+ * only where the ending calls for one. Each kind has one source for its
+ * {@link Status}.
  */
 public sealed interface PostconditionResult
         permits PostconditionResult.Checked, PostconditionResult.Judged {
@@ -154,48 +154,52 @@ public sealed interface PostconditionResult
     }
 
     /**
-     * The result of a judged check. The finding decides its status; the
-     * reason is the judge's explanation for a fail or a cannot-judge,
-     * and the failed delivery for an undelivered judgement.
+     * The result of a judged check. Its finding's
+     * {@link JudgeFinding.Ending ending} decides its status, and carries
+     * the reason where there is one: the judge's explanation for a fail
+     * or a cannot-judge, the failed delivery for an undelivered
+     * judgement.
      *
      * @param description human-readable description of what was checked
      * @param required whether the check is required
      * @param finding which judge, and how the check ended
-     * @param reason why the check did not pass; present exactly when the
-     *               finding is a fail, a cannot-judge or an undelivered
-     *               judgement
      */
-    record Judged(String description, boolean required, JudgeFinding finding,
-            Optional<Failure> reason) implements PostconditionResult {
+    record Judged(String description, boolean required, JudgeFinding finding)
+            implements PostconditionResult {
 
         public Judged {
             Objects.requireNonNull(description, "description");
             Objects.requireNonNull(finding, "finding");
-            Objects.requireNonNull(reason, "reason");
-            boolean explained = switch (finding.kind()) {
-                case FAILED, CANNOT_JUDGE, UNDELIVERED -> true;
-                case PASSED, SKIPPED -> false;
-            };
-            if (reason.isPresent() != explained) {
-                throw new IllegalArgumentException("a judged check that ended "
-                        + finding.kind() + (explained ? " states why" : " states no reason"));
-            }
         }
 
         @Override
         public Status status() {
-            return switch (finding.kind()) {
-                case PASSED -> Status.PASSED;
-                case FAILED -> Status.FAILED;
-                case CANNOT_JUDGE, UNDELIVERED -> Status.UNDECIDED;
-                case SKIPPED -> Status.SKIPPED;
+            return switch (finding.ending()) {
+                case JudgeFinding.Ending.Passed ignored -> Status.PASSED;
+                case JudgeFinding.Ending.Failed ignored -> Status.FAILED;
+                case JudgeFinding.Ending.CannotJudge ignored -> Status.UNDECIDED;
+                case JudgeFinding.Ending.Undelivered ignored -> Status.UNDECIDED;
+                case JudgeFinding.Ending.Skipped ignored -> Status.SKIPPED;
             };
         }
 
         /** The judge's explanation, for a judge's fail; empty otherwise. */
         @Override
         public Optional<Failure> failure() {
-            return status() == Status.FAILED ? reason : Optional.empty();
+            return finding.ending() instanceof JudgeFinding.Ending.Failed failed
+                    ? Optional.of(failed.reason())
+                    : Optional.empty();
+        }
+
+        /**
+         * Why the check did not pass: the judge's explanation for a fail
+         * or a cannot-judge, the failed delivery for an undelivered
+         * judgement; empty for a pass or a skip.
+         */
+        public Optional<Failure> reason() {
+            return finding.ending() instanceof JudgeFinding.Ending.Explained explained
+                    ? Optional.of(explained.reason())
+                    : Optional.empty();
         }
 
         @Override

@@ -106,42 +106,30 @@ final class TrialChecks {
         if (answered == null) {
             throw new JudgeDefectException(judge.name(), "returned no answer", null);
         }
-        return switch (answered.judgement()) {
-            case Outcome.Fail<Judgement> undelivered -> new PostconditionResult.Judged(
-                    description, required,
-                    finding(judge, JudgeFinding.Kind.UNDELIVERED, answered, tracker),
-                    Optional.of(undelivered.failure()));
+        JudgeFinding.Ending ending = switch (answered.judgement()) {
+            case Outcome.Fail<Judgement> undelivered ->
+                    new JudgeFinding.Ending.Undelivered(undelivered.failure());
             case Outcome.Ok<Judgement> ok -> switch (ok.value()) {
-                case Judgement.Pass pass -> new PostconditionResult.Judged(
-                        description, required,
-                        finding(judge, JudgeFinding.Kind.PASSED, answered, tracker), Optional.empty());
-                case Judgement.Fail fail -> new PostconditionResult.Judged(
-                        description, required,
-                        finding(judge, JudgeFinding.Kind.FAILED, answered, tracker),
-                        Optional.of(explanation(description, fail.explanation())));
-                case Judgement.CannotJudge cannot -> new PostconditionResult.Judged(
-                        description, required,
-                        finding(judge, JudgeFinding.Kind.CANNOT_JUDGE, answered, tracker),
-                        Optional.of(explanation(description, cannot.explanation())));
+                case Judgement.Pass pass -> new JudgeFinding.Ending.Passed();
+                case Judgement.Fail fail ->
+                        new JudgeFinding.Ending.Failed(explanation(description, fail.explanation()));
+                case Judgement.CannotJudge cannot -> new JudgeFinding.Ending.CannotJudge(
+                        explanation(description, cannot.explanation()));
             };
         };
+        return new PostconditionResult.Judged(description, required,
+                new JudgeFinding(judge.name(), ending, answered.attempts(),
+                        answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens()));
     }
 
     /** The result of a judged check for a trial in which the judge was not asked. */
     static PostconditionResult skipped(Postcondition.Judged<?> judged) {
         return new PostconditionResult.Judged(judged.description(), judged.required(),
-                new JudgeFinding(judged.judge().name(), JudgeFinding.Kind.SKIPPED),
-                Optional.empty());
+                JudgeFinding.skipped(judged.judge().name()));
     }
 
     /** A judge's explanation as the failure it carries, named by the check. */
     private static Failure explanation(String description, String explanation) {
         return ((Outcome.Fail<?>) Outcome.fail(description, explanation)).failure();
-    }
-
-    private static JudgeFinding finding(
-            Judge judge, JudgeFinding.Kind kind, JudgeAnswer answered, TokenTracker tracker) {
-        return new JudgeFinding(judge.name(), kind, answered.attempts(),
-                answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens());
     }
 }

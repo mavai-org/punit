@@ -220,23 +220,22 @@ public record JudgeActivity(
             }
             tally.retries += finding.retries();
             tally.tokens += finding.tokens();
-            switch (finding.kind()) {
-                case PASSED -> tally.passed++;
-                case FAILED -> {
+            switch (finding.ending()) {
+                case JudgeFinding.Ending.Passed ignored -> tally.passed++;
+                case JudgeFinding.Ending.Failed failed -> {
                     tally.failed++;
                     tally.failedTrials.add(new FailedTrial(ordinal, trial.inputIndex(),
-                            check.failureReason().orElseThrow()));
+                            failed.reason().message()));
                 }
-                case CANNOT_JUDGE -> tally.cannotJudge++;
-                case UNDELIVERED -> {
+                case JudgeFinding.Ending.CannotJudge ignored -> tally.cannotJudge++;
+                case JudgeFinding.Ending.Undelivered undelivered -> {
                     tally.undelivered++;
-                    Failure undelivered = check.reason().orElseThrow();
-                    tally.errors.add(new Error(ordinal, undelivered.message(),
+                    tally.errors.add(new Error(ordinal, undelivered.reason().message(),
                             finding.httpStatus()));
-                    deliveryCause(undelivered)
+                    deliveryCause(undelivered.reason())
                             .ifPresent(cause -> tally.byCause.merge(cause, 1, Integer::sum));
                 }
-                case SKIPPED -> tally.skipped++;
+                case JudgeFinding.Ending.Skipped ignored -> tally.skipped++;
             }
         }
     }
