@@ -57,3 +57,20 @@ possible.
 - Ensure all commits are signed off (see above).
 - Run the test suite locally before opening the pull request.
 - Reference any related issue in the pull request description.
+
+## Tests against the mock language-model server
+
+`check` includes `punit-lm`'s `mockServerTest` task: the judge and the
+language-model service type against the family's mock server,
+[`mavai-mock-lm`](https://github.com/mavai-org/mavai-mock-lm), over real HTTP
+on localhost, with no credentials. The build downloads the release that
+`mavaiMockLmVersion` in `gradle.properties` pins and checks it against
+`punit-lm/mavai-mock-lm.sha256`. To use a local build of the server instead,
+set `MAVAI_MOCK_LM_BIN` to its path:
+
+```bash
+MAVAI_MOCK_LM_BIN=/path/to/mavai-mock-lm ./gradlew :punit-lm:mockServerTest
+```
+
+A build that cannot obtain the server fails and says why; these tests are
+never skipped.
