@@ -22,7 +22,7 @@ import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.lm.api.Judges;
 
 /**
- * Design notes §52: each golden request of mavai-R is sent to the mock
+ * Each golden request of mavai-R is sent to the mock
  * server by punit's judge, and the request the server recorded is
  * compared with the golden message structurally — the fixed text exactly,
  * then one JSON object whose keys stand in the order input, response,

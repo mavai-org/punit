@@ -40,8 +40,7 @@ import org.mavai.punit.lm.api.LmReply;
  * Judged runs over a real HTTP exchange: punit's language-model judge and
  * language-model service against the mock server, configured by mavai-R's
  * {@code mock/judged.yaml}. The judge's retry, the stop rule, undecided
- * trials, the judge's tokens and the latency rule (design notes §21-§24,
- * §31), each read from the run's own record and the server's.
+ * trials, the judge's tokens and the latency rule, each read from the run's own record and the server's.
  */
 @ExtendWith(MockServerExtension.class)
 @DisplayName("A judged run against the mock server")

@@ -140,6 +140,11 @@ val mockServerTestTask = tasks.register<Test>("mockServerTest") {
     }
     dependsOn(obtainMockServer, ":punit-decl:fetchPublishedFormats")
     shouldRunAfter(tasks.test)
+    inputs.property("mockServerVersion", mockServerVersion)
+    inputs.file(mockServerChecksums).withPathSensitivity(PathSensitivity.NONE)
+    inputs.files(mockServerOverride.map { path ->
+        if (path.isBlank()) emptyList() else listOf(file(path))
+    }.orElse(emptyList())).withPropertyName("localMockServer").withPathSensitivity(PathSensitivity.NONE)
     inputs.dir(publishedFormats).withPropertyName("publishedFormats")
     // No environment default may reach a real provider: the server's
     // address is set by the tests' extension once the server is up.

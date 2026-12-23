@@ -28,16 +28,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * One running {@code mavai-mock-lm} process, and the calls a test makes
  * to it beyond the chat completions punit itself sends.
  *
- * <p>Everything this class assumes about the server's interface beyond
- * the configuration format {@code mavai-mock-lm/1} is here and nowhere
- * else, because the catalog entry that specifies it (DA15) is not yet
- * written: the start command {@code --config <file>}; the first line of
- * output carrying the address as {@code http://127.0.0.1:<port>}; readiness
- * at {@code GET /health}; chat completions at {@code /v1/chat/completions};
- * the request record at {@code GET /__mock/requests?model=<model>}, a JSON
- * array whose entries hold the request body under {@code body} (or are the
- * body); and {@code POST /__mock/reset}. Requirements R1, R7 and R9 of
- * the mock bundle name these; their exact shape is to be confirmed.
+ * <p>The server prints its loopback address at startup. Tests wait for
+ * {@code GET /health}, inspect recorded request bodies through
+ * {@code GET /__mock/requests} and reset the server between cases.
  */
 public final class MockLmServer implements AutoCloseable {
 
