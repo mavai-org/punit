@@ -182,6 +182,9 @@ public final class PUnit {
          * channel as {@link IllegalStateException} — a test error, never a
          * FAIL — and always before any sample runs.
          */
+        /** Run every planned test observation even when the final verdict is already certain. */
+        Declared disableEarlyTermination();
+
         void assertPasses();
 
         /**
@@ -482,7 +485,7 @@ public final class PUnit {
                 }
                 CovariateProfile profile = CovariateResolver.defaults()
                         .resolve(declarations, serviceContract.customCovariateResolvers());
-                return ProfileBoundBaselineProvider.bind(provider, profile, declarations);
+                return ProfileBoundBaselineProvider.bind(provider.forContract(serviceContract), profile, declarations);
             }
         });
     }
@@ -1196,6 +1199,11 @@ public final class PUnit {
             this.factors = factors;
         }
 
+        public TestBuilder<FT, IT, OT> disableEarlyTermination() {
+            delegate.disableEarlyTermination();
+            return this;
+        }
+
         public TestBuilder<FT, IT, OT> criterion(Criterion<OT, ?> criterion) {
             delegate.criterion(criterion);
             requiredCriteria.add(criterion);
@@ -1368,7 +1376,7 @@ public final class PUnit {
 
         private BaselineProvider boundProvider(
                 ServiceContract<FT, IT, OT> serviceContract, CovariateProfile observed) {
-            BaselineProvider raw = BaselineProviderResolver.resolve();
+            BaselineProvider raw = BaselineProviderResolver.resolve().forContract(serviceContract);
             return ProfileBoundBaselineProvider.bind(
                     raw, observed, serviceContract.covariates());
         }
@@ -1617,7 +1625,7 @@ public final class PUnit {
                             : CovariateResolver.defaults()
                                     .resolve(declarations, serviceContract.customCovariateResolvers());
                     BaselineProvider provider = ProfileBoundBaselineProvider.bind(
-                            raw, profile, declarations);
+                            raw.forContract(serviceContract), profile, declarations);
                     Optional<String> contractRef = serviceContract.effectiveCriteria().stream()
                             .map(org.mavai.punit.api.criterion.Criterion::posture)
                             .map(CriterionPosture::contractRef)

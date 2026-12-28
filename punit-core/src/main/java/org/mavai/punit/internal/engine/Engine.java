@@ -116,8 +116,11 @@ public final class Engine {
             // and uplifts the configuration's declared count to the
             // maximum. The author's .samples(N) is a floor; the
             // contract's commitment is the source of truth.
-            SampleSizeResolver.Resolution resolution =
-                    SampleSizeResolver.resolve(
+            // A bound experiment is collecting the baseline, including when replacing an
+            // earlier underpowered estimate. Only the test takes its size from that record.
+            SampleSizeResolver.Resolution resolution = !spec.sizesFromAssessment() && uc.assessmentCorpus().isPresent()
+                    ? new SampleSizeResolver.Resolution(cfg.samples(), cfg.samples(), Optional.empty())
+                    : SampleSizeResolver.resolve(
                             uc,
                             FactorBundle.of(cfg.factors()),
                             baselineProvider,
@@ -422,7 +425,8 @@ public final class Engine {
 
         private void recordPostconditionFailures(int index, SampleClassification classification) {
             IT input = inputForIndex(index);
-            String inputStr = String.valueOf(input);
+            boolean bound = input instanceof ServiceContract.AssessmentEntry;
+            String inputStr = bound ? ((ServiceContract.AssessmentEntry) input).inputExcerpt() : String.valueOf(input);
             for (var result : classification.postconditionResults()) {
                 if (!result.failed()) {
                     continue;
@@ -431,7 +435,7 @@ public final class Engine {
                         result.description(), k -> new MutableFailureBucket());
                 bucket.count++;
                 if (bucket.exemplars.size() < EXEMPLAR_CAP_PER_CLAUSE) {
-                    String reason = result.failureReason().orElse(result.description());
+                    String reason = bound ? "check did not hold" : result.failureReason().orElse(result.description());
                     bucket.exemplars.add(new FailureExemplar(inputStr, reason));
                 }
             }

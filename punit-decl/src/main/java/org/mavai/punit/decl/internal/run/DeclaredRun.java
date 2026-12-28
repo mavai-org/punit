@@ -43,6 +43,13 @@ public final class DeclaredRun implements Declared {
     private Integer samples;
     private Integer samplesPerConfig;
     private Integer samplesPerIteration;
+    private boolean fullTest;
+
+    @Override
+    public Declared disableEarlyTermination() {
+        fullTest = true;
+        return this;
+    }
     private Class<?> bindingsClass;
     private java.nio.file.Path servicesFile;
     private Double power;
@@ -126,10 +133,11 @@ public final class DeclaredRun implements Declared {
         Instantiated instantiated = instantiate(true);
         Sizing.Sized sized = Sizing.resolve(instantiated.declaration(), samples);
         runPlan(instantiated.declaration(), sized);
-        return PUnit.testing(instantiated.sampling(sized.samples()))
+        var builder = PUnit.testing(instantiated.sampling(sized.samples()))
                 .intent(instantiated.declaration().intent() == DeclaredIntent.SMOKE
                         ? TestIntent.SMOKE
                         : TestIntent.VERIFICATION);
+        return fullTest ? builder.disableEarlyTermination() : builder;
     }
 
     @Override
@@ -201,7 +209,7 @@ public final class DeclaredRun implements Declared {
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
                                 services, identityFeed, configuration, inputs, true))
-                        .inputs(inputs)
+                        .inputs(AssessmentIdentity.supplier(declaration, inputs))
                         .samples(perConfig)
                         .build();
 
@@ -296,7 +304,7 @@ public final class DeclaredRun implements Declared {
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
                                 services, identityFeed, configuration, inputs, false))
-                        .inputs(inputs)
+                        .inputs(AssessmentIdentity.supplier(declaration, inputs))
                         .samples(perIteration)
                         .build();
 
@@ -420,7 +428,9 @@ public final class DeclaredRun implements Declared {
         inputs.forEach(input -> point.admit(InputOccurrence.serviceValue(input)));
         Map<String, String> covariates =
                 new LinkedHashMap<>(point.configurationCovariates());
+        if (declaration.hasBoundOperands()) covariates.remove("serviceType");
         covariates.putAll(covariateFeed);
+        AssessmentIdentity.add(declaration, covariates);
         return new ServiceContract<>() {
             @Override
             public Criteria<String> criteria() {
@@ -435,6 +445,13 @@ public final class DeclaredRun implements Declared {
             @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
                 return point.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
+            }
+
+            @Override
+            public java.util.Optional<AssessmentCorpus> assessmentCorpus() {
+                return declaration.hasBoundOperands()
+                        ? java.util.Optional.of(new AssessmentCorpus(declaration.service(), AssessmentIdentity.corpus(declaration)))
+                        : java.util.Optional.empty();
             }
 
             @Override
@@ -515,7 +532,7 @@ public final class DeclaredRun implements Declared {
         Sampling<NoFactors, Object, String> sampling(int samples) {
             return Sampling.<NoFactors, Object, String>builder()
                     .serviceContractFactory(factors -> contract)
-                    .inputs(inputs)
+                    .inputs(AssessmentIdentity.supplier(declaration, inputs))
                     .samples(samples)
                     .build();
         }
@@ -570,6 +587,7 @@ public final class DeclaredRun implements Declared {
             }
         }
         Map<String, String> covariates = new LinkedHashMap<>(configurationCovariates);
+        if (declaration.hasBoundOperands()) covariates.remove("serviceType");
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);
@@ -579,6 +597,7 @@ public final class DeclaredRun implements Declared {
         Criteria<String> criteria = compiler.compile();
         // Each judge the contract uses is part of the run's identity.
         covariates.putAll(judges.covariates());
+        AssessmentIdentity.add(declaration, covariates);
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
             @Override
             public Criteria<String> criteria() {
@@ -599,6 +618,13 @@ public final class DeclaredRun implements Declared {
                     return defined.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
                 }
                 return invoker.invoke(InputOccurrence.serviceValue(input));
+            }
+
+            @Override
+            public java.util.Optional<AssessmentCorpus> assessmentCorpus() {
+                return declaration.hasBoundOperands()
+                        ? java.util.Optional.of(new AssessmentCorpus(declaration.service(), AssessmentIdentity.corpus(declaration)))
+                        : java.util.Optional.empty();
             }
 
             @Override

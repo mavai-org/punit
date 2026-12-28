@@ -27,6 +27,9 @@ import org.mavai.punit.api.ServiceContract;
  */
 public interface TypedSpec<FT, IT, OT> {
 
+    /** Whether a bound run consults the saved assessment to plan its sample size. */
+    default boolean sizesFromAssessment() { return true; }
+
     Iterator<Configuration<FT, IT, OT>> configurations();
 
     Function<FT, ServiceContract<FT, IT, OT>> serviceContractFactory();

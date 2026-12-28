@@ -82,7 +82,8 @@ public final class BaselineReader {
             throw new IllegalArgumentException(
                     "Failed to parse baseline file " + baselineFile + ": " + e.getMessage(), e);
         }
-        Optional<String> integrityWarning = BaselineIntegrity.verify(content, baselineFile);
+        Optional<String> integrityWarning = record.factorsFingerprint().equals("family")
+                ? Optional.empty() : BaselineIntegrity.verify(content, baselineFile);
         return new LoadedBaseline(record, integrityWarning);
     }
 
@@ -106,6 +107,9 @@ public final class BaselineReader {
         Map<String, Object> root = loadYaml(yaml);
 
         String version = requireString(root, FIELD_SCHEMA_VERSION);
+        if (AssessmentBaseline.VERSION.equals(version)) {
+            return parseFamily(yaml, root);
+        }
         if (!SCHEMA_VERSION_VALUE.equals(version)) {
             if (SCHEMA_VERSION_PREVIOUS.equals(version)) {
                 throw new IllegalArgumentException(
@@ -161,6 +165,68 @@ public final class BaselineReader {
                 serviceContractId, methodName, factorsFingerprint,
                 inputsIdentity, sampleCount, generatedAt, entries, profile,
                 latencyIndicator, expiresInDays);
+    }
+
+    /** Filter the identity tuple before projecting any criterion out of the record. */
+    Optional<BaselineRecord> matchingAssessment(Path file, String contract, String service,
+            String inputs, CovariateProfile profile) throws IOException {
+        String content = Files.readString(file, StandardCharsets.UTF_8);
+        Map<String, Object> root = loadYaml(content);
+        if (!contract.equals(root.get("serviceContractId")) || !service.equals(root.get("serviceName"))
+                || !inputs.equals(root.get("inputsIdentity")) || !profile.values().equals(root.get("covariateProfile"))) {
+            return Optional.empty();
+        }
+        if (!AssessmentBaseline.VERSION.equals(root.get("schemaVersion"))) {
+            throw new IllegalArgumentException("Unsupported assessment baseline version in " + file);
+        }
+        return Optional.of(parseFamily(content, root));
+    }
+
+    private BaselineRecord parseFamily(String yaml, Map<String, Object> root) {
+        BaselineIntegrity.verifyFamily(yaml, requireString(root, "contentFingerprint"));
+        int total = requireInt(requireMap(root, "execution"), "samplesExecuted");
+        Map<String, PassRateStatistics> rates = new LinkedHashMap<>();
+        Map<String, Object> criteria = requireMap(root, "criteria");
+        for (String name : criteria.keySet()) {
+            Map<String, Object> row = requireMap(criteria, name);
+            String mode = requireString(row, "mode");
+            if ("observational".equals(mode)) {
+                continue;
+            }
+            if (!"inferential".equals(mode)) {
+                throw new IllegalArgumentException("Unknown assessment criterion mode: " + mode);
+            }
+            int trials = requireInt(row, "trials");
+            int successes = requireInt(row, "successes");
+            int undecided = row.containsKey("undecided") ? requireInt(row, "undecided") : 0;
+            if (trials != total || successes < 0 || successes > trials - undecided) {
+                throw new IllegalArgumentException("Invalid assessment counts for " + name);
+            }
+            Map<String, Object> causes = row.containsKey("undecidedByCause") ? requireMap(row, "undecidedByCause") : Map.of();
+            int cannotJudge = causes.containsKey("cannot-judge") ? requireInt(causes, "cannot-judge") : 0;
+            if (trials > 0) {
+                // PUnit consumes a rate and later recovers exact successes for sizing.
+                // Interchange emitters may round the display rate to six places.
+                double exactRate = (double) successes / trials;
+                if (Math.abs(requireDouble(row, "observedPassRate") - exactRate) > 0.000001) {
+                    throw new IllegalArgumentException("Inconsistent assessment rate for " + name);
+                }
+                rates.put(name, new PassRateStatistics(exactRate, trials, undecided, cannotJudge));
+            }
+        }
+        Map<String, BaselineStatistics> statistics = new LinkedHashMap<>();
+        statistics.put("bernoulli-pass-rate", new PerCriterionPassRateStatistics(rates));
+        LatencyIndicator latency = root.containsKey("latency")
+                && requireMap(root, "latency").containsKey("sortedPassingLatenciesMs")
+                ? parseLatencyIndicator(root) : LatencyIndicator.empty();
+        if (latency.hasData()) {
+            statistics.put("percentile-latency", new LatencyStatistics(latency.passingPercentiles(),
+                    latency.sortedPassingLatenciesMs(), latency.contributingSamples(), total));
+        }
+        return new BaselineRecord(requireString(root, "serviceContractId"), requireString(root, "serviceName"),
+                "family", requireString(root, "inputsIdentity"), total, requireInstant(root, "generatedAt"),
+                statistics, parseCovariates(Map.of(FIELD_COVARIATES, requireMap(root, "covariateProfile"))),
+                latency, root.containsKey("expiresInDays") ? requireInt(root, "expiresInDays") : 0);
     }
 
     /**
@@ -318,7 +384,9 @@ public final class BaselineReader {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> loadYaml(String yaml) {
-        Yaml parser = new Yaml(new SafeConstructor(new LoaderOptions()));
+        LoaderOptions options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        Yaml parser = new Yaml(new SafeConstructor(options));
         Object parsed = parser.load(yaml);
         if (parsed == null) {
             throw new IllegalArgumentException("baseline file is empty");

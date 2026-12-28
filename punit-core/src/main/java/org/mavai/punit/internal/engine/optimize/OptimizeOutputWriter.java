@@ -106,6 +106,10 @@ public final class OptimizeOutputWriter {
         if (scorerName != null) {
             root.put("scorer", scorerName);
         }
+        if (!iterationSummaries.isEmpty()) {
+        var inputs = FailureDistributions.inputs(iterationSummaries.get(0).trials());
+        if (!inputs.isEmpty()) root.put("inputs", inputs);
+        }
         root.put("generatedAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
         root.put("iterations", iterationsBlock(history, iterationSummaries, criteria));
         root.put("convergence", convergenceBlock(history, bestIteration, terminationReason));
@@ -205,6 +209,9 @@ public final class OptimizeOutputWriter {
             for (CriterionSampleCounts c : iterSummary.criterionSampleCounts()) {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("observedPassRate", c.observedPassRate());
+            if (FailureDistributions.bound(iterSummary.trials())) {
+                row.put("failureDistribution", FailureDistributions.fromBoundTrials(iterSummary.trials(), c.criterionId()));
+            }
                 row.put("pass", c.pass());
                 row.put("fail", c.fail());
                 row.put("conditionFail", c.conditionFail());

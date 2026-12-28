@@ -72,6 +72,17 @@ class InputBoundRunTest {
     }
 
     @Test
+    void repeatedJudgeKeepsSeparateOrdinalRowsAndPrivateRubrics() throws Exception {
+        measure(PUnit.declared("two-judge-checks"), false);
+        try (var paths = Files.walk(baselineDir)) {
+            String yaml = Files.readString(paths.filter(Files::isRegularFile).findFirst().orElseThrow());
+            assertThat(yaml).contains("postconditions[0].judge", "postconditions[1].judge")
+                    .doesNotContain("Opening time is 10 am.", "Opening time is 6 pm.");
+        }
+        assertThat(server.requests("mock/museum-judge")).hasSize(4);
+    }
+
+    @Test
     void mixedSparse() throws Exception {
         assertRate(measure(PUnit.declared("museum-comparison"), true), "correct", 0.5);
     }

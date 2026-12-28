@@ -49,6 +49,7 @@ public final class FailureDistributions {
      * all-passing run yields an empty list.
      */
     public static List<Map<String, Object>> fromTrials(List<? extends Trial<?, ?>> trials) {
+        if (bound(trials)) return fromBoundTrials(trials, null);
         Map<Attribution, Integer> counts = new LinkedHashMap<>();
         for (Trial<?, ?> trial : trials) {
             if (trial.outcome().value() instanceof Outcome.Fail<?> fail) {
@@ -86,5 +87,40 @@ public final class FailureDistributions {
     }
 
     /** One failure-distribution entry's identity, kind included. */
+    public static boolean bound(List<? extends Trial<?, ?>> trials) {
+        return !trials.isEmpty()
+                && trials.getFirst().input() instanceof org.mavai.punit.api.ServiceContract.AssessmentEntry;
+    }
+
+    public static List<Map<String, Object>> inputs(List<? extends Trial<?, ?>> trials) {
+        Map<Integer, String> inputs = new java.util.TreeMap<>();
+        for (var trial : trials) {
+            if (trial.input() instanceof org.mavai.punit.api.ServiceContract.AssessmentEntry entry) {
+                inputs.putIfAbsent(trial.inputIndex(), entry.inputExcerpt());
+            }
+        }
+        return inputs.entrySet().stream().map(e -> Map.<String, Object>of(
+                "inputIndex", e.getKey(), "inputExcerpt", e.getValue())).toList();
+    }
+
+    /** Each failed trial contributes only the first failing check in the requested criterion. */
+    public static List<Map<String, Object>> fromBoundTrials(List<? extends Trial<?, ?>> trials, String criterion) {
+        record Failed(int index, String label) {}
+        Map<Failed, Integer> counts = new LinkedHashMap<>();
+        for (var trial : trials) {
+            for (var result : trial.outcome().criterionSampleResults()) {
+                if (criterion != null && !criterion.equals(result.criterionId())) continue;
+                if (result.outcome() != org.mavai.punit.api.criterion.CriterionSampleOutcome.FAIL) continue;
+                var label = result.postconditionResults().stream().filter(org.mavai.punit.api.PostconditionResult::failed)
+                        .map(org.mavai.punit.api.PostconditionResult::description).findFirst()
+                        .or(() -> result.reason().map(reason -> reason.failure().id().name()));
+                label.ifPresent(value -> counts.merge(new Failed(trial.inputIndex(), EmittedKeys.bound(value)), 1, Integer::sum));
+                break;
+            }
+        }
+        return counts.entrySet().stream().map(e -> Map.<String, Object>of("condition", e.getKey().label(),
+                "inputIndex", e.getKey().index(), "count", e.getValue())).toList();
+    }
+
     private record Attribution(String condition, String kind) { }
 }

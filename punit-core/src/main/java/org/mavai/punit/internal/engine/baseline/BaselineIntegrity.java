@@ -90,6 +90,17 @@ final class BaselineIntegrity {
         return Optional.of(mismatchWarning(file, stored, computed));
     }
 
+    static void verifyFamily(String yaml, String claimed) {
+        Matcher field = Pattern.compile("(?m)^contentFingerprint:[^\\r\\n]*(?:\\r?\\n|$)").matcher(yaml);
+        if (!field.find()) {
+            throw new IllegalArgumentException("Missing contentFingerprint in assessment baseline");
+        }
+        String body = yaml.substring(0, field.start()) + yaml.substring(field.end());
+        if (field.find() || !claimed.equals("sha256:" + HashUtils.sha256(body))) {
+            throw new IllegalArgumentException("Assessment baseline contentFingerprint mismatch");
+        }
+    }
+
     private static String missingWarning(Path file) {
         return "baseline predates integrity verification; spec was not produced "
                 + "with a content fingerprint, so post-generation modifications "

@@ -233,8 +233,20 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
         private final Optional<RubricSource> rubric;
         private final boolean required;
 
+        private final String label;
+
+        public Judged<T> named(String name) {
+            return new Judged<>(judge, response, rubric, required, Objects.requireNonNull(name));
+        }
+
         private Judged(Judge judge, Function<T, String> response,
                 Optional<RubricSource> rubric, boolean required) {
+            this(judge, response, rubric, required, "judged by " + judge.name());
+        }
+
+        private Judged(Judge judge, Function<T, String> response,
+                Optional<RubricSource> rubric, boolean required, String label) {
+            this.label = label;
             this.judge = Objects.requireNonNull(judge, "judge");
             this.response = Objects.requireNonNull(response, "response");
             this.rubric = Objects.requireNonNull(rubric, "rubric");
@@ -292,7 +304,7 @@ public sealed interface Postcondition<T> permits Postcondition.Leaf, Postconditi
 
         @Override
         public String description() {
-            return "judged by " + judge.name();
+            return label;
         }
 
         @Override

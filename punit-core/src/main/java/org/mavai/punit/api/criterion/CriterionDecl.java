@@ -447,6 +447,13 @@ public final class CriterionDecl<O> implements Decl<O> {
      * <p>Checks run in the order declared, and a judge is not asked for
      * a trial that has already failed this criterion.
      */
+    public CriterionDecl<O> judgedBy(String name, Judge judge, Function<O, String> response,
+            java.util.Optional<RubricSource> rubric) {
+        var check = rubric.isPresent() ? JudgedChecks.withRubric(judge, response, rubric.get())
+                : JudgedChecks.withoutRubric(judge, response);
+        return append(check.named(name));
+    }
+
     public CriterionDecl<O> judgedBy(Judge judge) {
         return judgedBy(judge, JudgedChecks.wholeValue(judge));
     }

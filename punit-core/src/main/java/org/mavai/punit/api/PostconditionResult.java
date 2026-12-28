@@ -131,8 +131,25 @@ public sealed interface PostconditionResult
      *                the reason)
      * @param required whether the check is required
      */
-    record Checked(String description, Outcome<?> outcome, boolean required)
+    record Evidence(String form, String path, String expected, String observed) {
+        public Evidence {
+            expected = excerpt(expected);
+            observed = excerpt(observed);
+            path = excerpt(path);
+        }
+
+        private static String excerpt(String text) {
+            if (text == null || text.codePointCount(0, text.length()) <= 256) return text;
+            return text.substring(0, text.offsetByCodePoints(0, 255)) + "…";
+        }
+    }
+
+    record Checked(String description, Outcome<?> outcome, boolean required, Evidence evidence)
             implements PostconditionResult {
+
+        public Checked(String description, Outcome<?> outcome, boolean required) {
+            this(description, outcome, required, null);
+        }
 
         public Checked {
             Objects.requireNonNull(description, "description");

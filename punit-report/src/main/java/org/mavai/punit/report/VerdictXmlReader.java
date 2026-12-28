@@ -196,7 +196,8 @@ public final class VerdictXmlReader {
                         Integer.parseInt(rowEl.getAttribute("failed")),
                         Integer.parseInt(rowEl.getAttribute("skipped")),
                         optionalInt(rowEl, "cannot-judge").orElse(0),
-                        optionalInt(rowEl, "judge-undelivered").orElse(0)));
+                        optionalInt(rowEl, "judge-undelivered").orElse(0),
+                        readEvidence(rowEl)));
             }
             criteria.add(new PostconditionStandings.CriterionStandings(
                     criterionEl.getAttribute("name"),
@@ -204,6 +205,20 @@ public final class VerdictXmlReader {
                     rows));
         }
         return new PostconditionStandings(criteria);
+    }
+
+    private PostconditionStandings.Evidence readEvidence(Element row) {
+        if (!row.hasAttribute("form")) return null;
+        var observed = new ArrayList<PostconditionStandings.Observed>();
+        NodeList nodes = row.getElementsByTagNameNS(VerdictXmlWriter.NAMESPACE, "observed");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element value = (Element) nodes.item(i);
+            observed.add(new PostconditionStandings.Observed(value.getAttribute("excerpt"),
+                    Integer.parseInt(value.getAttribute("count")), Boolean.parseBoolean(value.getAttribute("held"))));
+        }
+        return new PostconditionStandings.Evidence(row.getAttribute("form"),
+                optionalAttribute(row, "path").orElse(null), optionalAttribute(row, "expected").orElse(null),
+                observed, optionalInt(row, "elided").orElse(0));
     }
 
     private Optional<PerCriterionStructure> readPerCriterionStructure(

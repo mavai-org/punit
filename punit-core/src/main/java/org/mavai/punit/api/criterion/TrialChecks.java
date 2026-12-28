@@ -40,7 +40,11 @@ final class TrialChecks {
         }
         Outcome<?> outcome;
         try {
-            outcome = check.check(input, value);
+            InputCheck.Observation observation = check.observe(input, value);
+            outcome = observation.outcome();
+            if (observation.evidence() != null) {
+                return Optional.of(new PostconditionResult.Checked(description, outcome, required, observation.evidence()));
+            }
         } catch (RuntimeException e) {
             String reason = e.getMessage() != null
                     ? e.getMessage()

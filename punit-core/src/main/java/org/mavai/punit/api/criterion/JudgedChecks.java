@@ -53,7 +53,7 @@ final class JudgedChecks {
             case Postcondition.InputAware<T> aware ->
                     new Postcondition.InputAware<>(aware.description(), aware.check(), false);
             case Postcondition.Judged<T> judged ->
-                    Postcondition.Judged.of(judged.judge(), judged.response(), judged.rubric(), false);
+                    Postcondition.Judged.of(judged.judge(), judged.response(), judged.rubric(), false).named(judged.description());
         };
     }
 
