@@ -126,7 +126,7 @@ class FormatConformanceTest {
             Map.entry("criteria-empty", "`criteria:` must be a non-empty list"),
             Map.entry("input-list-mixed", "not a mix"),
             Map.entry("input-part-unknown", "unknown input part"),
-            Map.entry("input-entry-extra-key", "single-key mapping"),
+            Map.entry("input-entry-extra-key", "unknown ordinary input key"),
             Map.entry("intent-vocabulary", "unknown `intent"),
             Map.entry("confidence-range", "`confidence:` must be a number in (0, 1)"),
             Map.entry("latency-shape-contradiction", "contradictory"),
@@ -162,6 +162,9 @@ class FormatConformanceTest {
             // judged checks and the judged exchange (mavai-R 0.17.0)
             Map.entry("judge-undeclared", "names no service"),
             Map.entry("judge-wrong-type", "which is not a judge"),
+            Map.entry("binding-shape", "invalid input binding shape"),
+            Map.entry("binding-missing", "missing input binding"),
+            Map.entry("binding-invalid", "invalid input binding"),
             Map.entry("judge-stock-requires-rubric", "compares the response with a rubric"),
             Map.entry("judge-stock-takes-no-rubric", "reads no rubric"),
             Map.entry("judge-under-test-input-shape", "must name what the judge is sent"),
@@ -303,7 +306,6 @@ class FormatConformanceTest {
                     declaration, views, Map.of(), null, registry,
                     services == null ? JudgeResolver.withoutServices()
                             : new JudgeResolver(services));
-            compiler.validateEagerly();
             compiler.compile();
             if (services != null) {
                 services.requireExchangesFit(declaration.service(), declaration.inputs());

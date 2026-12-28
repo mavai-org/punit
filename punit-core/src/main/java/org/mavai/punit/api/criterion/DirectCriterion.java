@@ -213,7 +213,7 @@ final class DirectCriterion<O> implements Criterion<O> {
                                     + "type must implement org.mavai.punit.api.Expected.")),
                     value));
             case Postcondition.InputAware<T> aware ->
-                    Optional.of(TrialChecks.check(aware, trial, value));
+                    TrialChecks.check(aware, trial, value);
             case Postcondition.Judged<T> judged -> {
                 if (!TrialChecks.appliesTo(judged, trial)) {
                     yield Optional.empty();

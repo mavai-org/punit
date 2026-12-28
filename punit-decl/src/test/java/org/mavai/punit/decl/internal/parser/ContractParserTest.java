@@ -1462,11 +1462,11 @@ class ContractParserTest {
         }
 
         @Test
-        @DisplayName("an expectations entry is exactly input plus expected")
+        @DisplayName("an expectations entry refuses unknown keys")
         void expectationEntryShape() {
             assertRefused(MINIMAL.replace("- \"Alice\"",
                     "- { input: \"Alice\", expected: { contains: \"ok\" }, note: extra }"),
-                    "single-key mapping");
+                    "unknown ordinary input key");
         }
 
         @Test

@@ -244,7 +244,7 @@ final class FormParser {
                 || element instanceof Boolean;
     }
 
-    private static PostconditionForm forKey(String key) {
+    static PostconditionForm forKey(String key) {
         for (PostconditionForm form : PostconditionForm.values()) {
             if (form.key().equals(key)) {
                 return form;

@@ -27,7 +27,7 @@ final class TrialChecks {
     }
 
     /** Checks the value against the trial's input. */
-    static <T> PostconditionResult check(
+    static <T> Optional<PostconditionResult> check(
             Postcondition.InputAware<T> aware, TrialContext trial, T value) {
         String description = aware.description();
         boolean required = aware.required();
@@ -35,6 +35,9 @@ final class TrialChecks {
         // Outside the try: a check refused for this trial is a defect of
         // the criteria, not a failed sample.
         Object input = trial.input(description, check.contract());
+        if (!check.appliesTo(input)) {
+            return Optional.empty();
+        }
         Outcome<?> outcome;
         try {
             outcome = check.check(input, value);
@@ -42,9 +45,9 @@ final class TrialChecks {
             String reason = e.getMessage() != null
                     ? e.getMessage()
                     : e.getClass().getSimpleName();
-            return PostconditionResult.failed(description, reason, required);
+            return Optional.of(PostconditionResult.failed(description, reason, required));
         }
-        return switch (outcome) {
+        return Optional.of(switch (outcome) {
             case Outcome.Ok<?> ignored -> PostconditionResult.passed(description, required);
             case Outcome.Fail<?> fail -> check.statesReason()
                     ? PostconditionResult.failed(description, fail, required)
@@ -52,7 +55,7 @@ final class TrialChecks {
                             "postcondition '" + description + "' returned false for value: "
                                     + value,
                             required);
-        };
+        });
     }
 
     /**

@@ -73,7 +73,7 @@ public final class ContractChecker {
         JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, Map.of(), null, registry, judges);
-        compiler.validateEagerly();
+        compiler.compile();
         compiler.compile();
         judges.used().forEach((name, judge) -> {
             facts.add("judge '" + name + "': resolved");

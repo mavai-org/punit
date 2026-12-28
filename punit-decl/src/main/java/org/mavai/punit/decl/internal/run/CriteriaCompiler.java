@@ -3,7 +3,6 @@ package org.mavai.punit.decl.internal.run;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -60,7 +59,6 @@ final class CriteriaCompiler {
     private final Double power;
     private final BindingsRegistry registry;
     private final JudgeResolver judges;
-    private final Map<Object, List<FormDeclaration>> expectations = new IdentityHashMap<>();
 
     CriteriaCompiler(ContractDeclaration declaration, StockViews views,
             Map<String, Double> tolerateOverrides, Double power, BindingsRegistry registry,
@@ -71,11 +69,6 @@ final class CriteriaCompiler {
         this.power = power;
         this.registry = registry;
         this.judges = judges;
-        for (InputDeclaration input : declaration.inputs()) {
-            if (input.hasExpectations()) {
-                expectations.put(input.value(), input.expected());
-            }
-        }
     }
 
     Criteria<String> compile() {
@@ -139,8 +132,11 @@ final class CriteriaCompiler {
                     ? decl.contractRef(origin(criterion.thresholdOrigin()), criterion.contractRef())
                     : decl.contractRef(criterion.contractRef());
         }
-        for (FormDeclaration form : criterion.forms()) {
-            if (form.form() == PostconditionForm.JUDGE) {
+        for (int index = 0; index < criterion.forms().size(); index++) {
+            FormDeclaration form = criterion.forms().get(index);
+            if (form.binding() != null) {
+                decl = addBound(decl, criterion.name(), index, form);
+            } else if (form.form() == PostconditionForm.JUDGE) {
                 decl = decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form));
             } else {
                 Check check = compileForm(form);
@@ -150,7 +146,7 @@ final class CriteriaCompiler {
                 decl = decl.optional();
             }
         }
-        if (!expectations.isEmpty() && declaration.criteria().size() == 1) {
+        if (declaration.criteria().size() == 1) {
             // Each per-input expectation is its own check, dispatching on
             // the sample's input — so an optional mark counts individually
             // against the criterion's budget, exactly as a global check.
@@ -158,6 +154,7 @@ final class CriteriaCompiler {
             List<InputDeclaration> inputs =
                     declaration.inputs();
             for (int index = 0; index < inputs.size(); index++) {
+                int entryIndex = index;
                 Object inputValue = inputs.get(index).value();
                 for (FormDeclaration form : inputs.get(index).expected()) {
                     if (form.form() == PostconditionForm.JUDGE) {
@@ -166,10 +163,10 @@ final class CriteriaCompiler {
                         String rubric = form.rubric();
                         decl = rubric == null
                                 ? decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form),
-                                        RubricSource.noRubricFor(input -> input == inputValue))
+                                        RubricSource.noRubricFor(input -> InputOccurrence.ordinal(input) == entryIndex))
                                 : decl.judgedBy(judgeWithRubric(form), judgedSubject(form),
                                         RubricSource.forInputs(
-                                                input -> input == inputValue ? rubric : null));
+                                                input -> InputOccurrence.ordinal(input) == entryIndex ? rubric : null));
                         if (form.optional()) {
                             decl = decl.optional();
                         }
@@ -177,12 +174,12 @@ final class CriteriaCompiler {
                     }
                     Check check = compileExpectedForm(form, inputValue);
                     String name = "input " + index + ": " + check.name();
-                    // Identity, not equality: inputs with equal values are
-                    // never conflated — the dispatched object IS the list's.
-                    decl = decl.where(name, InputCheck.<String>satisfying((input, response) ->
-                            inputValue == input
-                                    ? check.evaluate(response)
-                                    : Outcome.ok()));
+                    InputCheck<String> scoped = declaration.hasBoundOperands()
+                            ? InputCheck.satisfyingWhen(input -> InputOccurrence.ordinal(input) == entryIndex,
+                                    (input, response) -> check.evaluate(response))
+                            : InputCheck.satisfying((input, response) -> InputOccurrence.ordinal(input) == entryIndex
+                                    ? check.evaluate(response) : Outcome.ok());
+                    decl = decl.where(name, scoped);
                     if (form.optional()) {
                         decl = decl.optional();
                     }
@@ -193,6 +190,26 @@ final class CriteriaCompiler {
             decl = decl.optionalSlack(criterion.optionalSlack());
         }
         return decl;
+    }
+
+    private CriterionDecl<String> addBound(CriterionDecl<String> decl, String criterion,
+            int index, FormDeclaration form) {
+        if (form.form().judged()) {
+            return decl.judgedBy(judgeWithRubric(form), judgedSubject(form),
+                    RubricSource.forInputs(input -> form.byInput().get(InputOccurrence.ordinal(input)).rubric()));
+        }
+        String label = "postconditions[" + index + "]." + form.form().key();
+        List<Check> checks = new ArrayList<>();
+        for (FormDeclaration literal : form.byInput()) {
+            try {
+                checks.add(compileForm(literal));
+            } catch (ContractConfigurationException error) {
+                throw new ContractConfigurationException(criterion + ", inputs[" + checks.size() + "], "
+                        + label + " from-input " + form.binding() + ": invalid input binding: " + error.getMessage(), error);
+            }
+        }
+        return decl.where(label, InputCheck.<String>satisfying((input, response) ->
+                checks.get(InputOccurrence.ordinal(input)).evaluate(response)));
     }
 
     private static ThresholdOrigin origin(String key) {
@@ -276,9 +293,6 @@ final class CriteriaCompiler {
     }
 
     private Check compileExpectedForm(FormDeclaration form, Object input) {
-        // Expected forms compile per declaration at load time in
-        // validateEagerly(); this lookup re-derives the same compiled
-        // shape with the input named in the failure reason.
         return compileForm(form, "expected for input '" + Display.of(input) + "': " + describe(form));
     }
 
@@ -758,40 +772,6 @@ final class CriteriaCompiler {
                 return List.of(expression.evaluate(document));
             } catch (XPathExpressionException error) {
                 throw new IllegalStateException(error.getMessage(), error);
-            }
-        }
-    }
-
-    // ── Load-time validation of every compiled shape ──────────────
-
-    /**
-     * Forces compilation of every form (criterion-level and per-input)
-     * so selection expressions, regexes, and unsupported constructs
-     * refuse at load — a configuration defect never costs a sample.
-     */
-    void validateEagerly() {
-        for (CriterionDeclaration criterion : declaration.criteria()) {
-            for (FormDeclaration form : criterion.forms()) {
-                if (form.form() == PostconditionForm.JUDGE) {
-                    judgeWithoutRubric(form);
-                    judgedSubject(form);
-                } else {
-                    compileForm(form);
-                }
-            }
-        }
-        for (InputDeclaration input : declaration.inputs()) {
-            for (FormDeclaration form : input.expected()) {
-                if (form.form() == PostconditionForm.JUDGE) {
-                    if (form.rubric() == null) {
-                        judgeWithoutRubric(form);
-                    } else {
-                        judgeWithRubric(form);
-                    }
-                    judgedSubject(form);
-                } else {
-                    compileExpectedForm(form, input.value());
-                }
             }
         }
     }

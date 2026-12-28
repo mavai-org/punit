@@ -39,6 +39,7 @@ final class CriteriaParser {
                 "confidence",
                 "optional-slack",
                 "zero-failures",
+                "rubric",
                 "postconditions"));
         // Every form has a single-form spelling directly on the entry.
         for (PostconditionForm form : PostconditionForm.values()) {
@@ -49,7 +50,7 @@ final class CriteriaParser {
 
     private CriteriaParser() {}
 
-    static CriterionDeclaration parse(Object entryValue, int index, Map<String, String> views) {
+    static CriterionDeclaration parse(Object entryValue, int index, InputOperands operands) {
         String where = "criteria entry " + (index + 1);
         Map<String, Object> data = requireMapping(entryValue, where);
         for (String key : data.keySet()) {
@@ -58,7 +59,14 @@ final class CriteriaParser {
                         + "views in the `transforms:` block and qualify a check's subject with "
                         + "`in:` and `path:` on the check itself");
             }
-            if (key.equals("rubric")) {
+            if (data.get(key) instanceof Map<?, ?> mapping && mapping.containsKey("from-input")
+                    && !key.equals("rubric") && FormParser.forKey(key) == null) {
+                throw fail(where + ": invalid input binding shape for " + key);
+            }
+            if (key.equals("rubric") && !data.containsKey("judge")) {
+                if (data.get(key) instanceof Map<?, ?> mapping && mapping.containsKey("from-input")) {
+                    throw fail(where + ": invalid input binding shape: rubric requires judge");
+                }
                 throw fail(where + ": `rubric:` belongs to one input — write it under that "
                         + "input's `expected:`, beside `judge:`; it is refused at criterion level");
             }
@@ -190,7 +198,10 @@ final class CriteriaParser {
             if (data.containsKey(form.key())) {
                 Map<String, Object> single = new LinkedHashMap<>();
                 single.put(form.key(), data.get(form.key()));
-                forms.add(FormParser.parse(single, where, views));
+                if (form.judged() && data.containsKey("rubric")) {
+                    single.put("rubric", data.get("rubric"));
+                }
+                forms.add(operands.parse(single, where + " (" + data.getOrDefault("name", form.key()) + ")"));
             }
         }
         if (data.containsKey("postconditions")) {
@@ -199,7 +210,7 @@ final class CriteriaParser {
                 throw fail(where + ": `postconditions:` must be a non-empty list");
             }
             for (Object formEntry : list) {
-                forms.add(FormParser.parse(requireMapping(formEntry, where), where, views));
+                forms.add(operands.parse(requireMapping(formEntry, where), where + " (" + data.getOrDefault("name", index + 1) + ")"));
             }
         }
 

@@ -82,7 +82,7 @@ public final class ContractParser {
         // declarations after (usage coherence is a whole-file property).
         Roots roots = Roots.parse(data.get("roots"), baseDir, "the contract file");
         List<InputDeclaration> inputs = InputsParser.parse(data.get("inputs"), views, baseDir, roots);
-        roots.refuseDead();
+        InputOperands operands = new InputOperands(inputs, views, baseDir, roots);
 
         Object criteriaValue = data.get("criteria");
         if (!(criteriaValue instanceof List<?> entries) || entries.isEmpty()) {
@@ -90,8 +90,9 @@ public final class ContractParser {
         }
         List<CriterionDeclaration> criteria = new ArrayList<>();
         for (int index = 0; index < entries.size(); index++) {
-            criteria.add(CriteriaParser.parse(entries.get(index), index, views));
+            criteria.add(CriteriaParser.parse(entries.get(index), index, operands));
         }
+        roots.refuseDead();
         Set<String> names = new HashSet<>();
         for (CriterionDeclaration criterion : criteria) {
             if (!names.add(criterion.name())) {
@@ -127,7 +128,7 @@ public final class ContractParser {
 
         LatencyDeclaration latency = LatencyParser.parse(data);
 
-        return new ContractDeclaration(
+        ContractDeclaration declaration = new ContractDeclaration(
                 requireString(data, "contract"),
                 requireString(data, "service"),
                 views,
@@ -138,6 +139,15 @@ public final class ContractParser {
                 confidenceDeclared,
                 latency,
                 sourcePath);
+        for (int i = 0; i < inputs.size(); i++) {
+            if (inputs.get(i).hasExpectations()) {
+                System.err.println("warning: " + (sourcePath == null ? declaration.contract() : sourcePath)
+                        + ": inputs[" + i + "].expected is deprecated; declare the check on its criterion"
+                        + " and supply its operand with values and from-input.");
+                break;
+            }
+        }
+        return declaration;
     }
 
     /**
@@ -214,7 +224,7 @@ public final class ContractParser {
             for (FormDeclaration form : input.expected()) {
                 expected.add(resolveSubject(form, owner, views));
             }
-            resolved.add(new InputDeclaration(input.value(), expected));
+            resolved.add(new InputDeclaration(input.value(), expected, input.values()));
         }
         return resolved;
     }

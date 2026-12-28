@@ -1,6 +1,9 @@
 package org.mavai.punit.decl.internal.model;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.mavai.punit.decl.spi.FileInput;
 import org.mavai.punit.decl.spi.MessageParts;
 
@@ -21,10 +24,15 @@ import org.mavai.punit.decl.spi.MessageParts;
  *     refuses an empty {@code expected:} list at parse, so an empty
  *     list here can only mean a bare input
  */
-public record InputDeclaration(Object value, List<FormDeclaration> expected) {
+public record InputDeclaration(Object value, List<FormDeclaration> expected, Map<String, Object> values) {
+
+    public InputDeclaration(Object value, List<FormDeclaration> expected) {
+        this(value, expected, Map.of());
+    }
 
     public InputDeclaration {
         expected = List.copyOf(expected);
+        values = Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }
 
     /** A bare input entry, carrying no expectations of its own. */

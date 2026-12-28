@@ -3,6 +3,7 @@ package org.mavai.punit.api.criterion;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Contract;
@@ -24,9 +25,16 @@ public final class InputCheck<T> {
     private final Class<?> contract;   // null: made over untyped inputs
     private final BiFunction<Object, T, Outcome<?>> check;
     private final boolean statesReason;
+    private final Predicate<Object> applies;
 
     private InputCheck(Class<?> contract, BiFunction<Object, T, Outcome<?>> check,
             boolean statesReason) {
+        this(contract, check, statesReason, input -> true);
+    }
+
+    private InputCheck(Class<?> contract, BiFunction<Object, T, Outcome<?>> check,
+            boolean statesReason, Predicate<Object> applies) {
+        this.applies = applies;
         this.contract = contract;
         this.check = check;
         this.statesReason = statesReason;
@@ -85,6 +93,16 @@ public final class InputCheck<T> {
     public static <T> InputCheck<T> satisfying(BiFunction<Object, T, Outcome<?>> check) {
         Objects.requireNonNull(check, "check");
         return new InputCheck<>(null, check, true);
+    }
+
+    /** A reason-bearing check evaluated only for the inputs selected by the predicate. */
+    public static <T> InputCheck<T> satisfyingWhen(Predicate<Object> applies,
+            BiFunction<Object, T, Outcome<?>> check) {
+        return new InputCheck<>(null, Objects.requireNonNull(check), true, Objects.requireNonNull(applies));
+    }
+
+    boolean appliesTo(Object input) {
+        return applies.test(input);
     }
 
     /** Whether the value holds for the given input. */
