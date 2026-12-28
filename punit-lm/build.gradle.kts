@@ -129,6 +129,22 @@ val obtainMockServer by tasks.registering {
 
 val publishedFormats = project(":punit-decl").layout.buildDirectory.dir("published-formats/formats")
 
+// Each package contains one declaration per contract ID, as in a consumer.
+val validOracleCases = publishedFormats.map { it.dir("corpus/valid") }
+val museumPackage = "org/mavai/punit/lm/mockserver/museum"
+tasks.named<ProcessResources>(mockServerTest.processResourcesTaskName) {
+    dependsOn(":punit-decl:fetchPublishedFormats")
+    from(validOracleCases) {
+        include("contract-bound-visitor.yaml", "contract-bound-passages.yaml", "contract-bound-mixed-sparse.yaml")
+        into(museumPackage)
+    }
+    from(validOracleCases) {
+        include("contract-bound-repeat-file.yaml", "contract-legacy-passages.yaml",
+            "assets/rubrics/museum-opening.txt")
+        into("$museumPackage/repeat")
+    }
+}
+
 val mockServerTestTask = tasks.register<Test>("mockServerTest") {
     description = "Runs the judge and language-model tests against the mavai-mock-lm server"
     group = "verification"
