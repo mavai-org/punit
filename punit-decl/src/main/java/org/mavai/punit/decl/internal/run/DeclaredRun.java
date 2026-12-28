@@ -21,7 +21,6 @@ import org.mavai.punit.api.spec.Scorer;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.internal.model.DeclaredIntent;
-import org.mavai.punit.decl.internal.model.InputDeclaration;
 import org.mavai.punit.decl.internal.model.OptimizationDeclaration;
 import org.mavai.punit.decl.spi.ConfiguredService;
 import org.mavai.punit.decl.spi.ServiceType;
@@ -190,15 +189,12 @@ public final class DeclaredRun implements Declared {
         JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, Map.of(), null, registry, judges);
-        compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
         Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
         List<Map<String, Object>> grid = services.explorationGrid(declaration.service());
         int perConfig = exploreBudget(declaration);
-        List<Object> inputs = declaration.inputs().stream()
-                .map(InputDeclaration::value)
-                .toList();
+        List<Object> inputs = InputOccurrence.samples(declaration);
 
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
@@ -284,7 +280,6 @@ public final class DeclaredRun implements Declared {
         JudgeResolver judges = new JudgeResolver(services);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, Map.of(), null, registry, judges);
-        compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
         Map<String, String> identityFeed = withJudges(covariateFeed, judges);
 
@@ -295,9 +290,7 @@ public final class DeclaredRun implements Declared {
         services.configurePoint(declaration.service(), initial);
 
         int perIteration = optimizeBudget(declaration);
-        List<Object> inputs = declaration.inputs().stream()
-                .map(InputDeclaration::value)
-                .toList();
+        List<Object> inputs = InputOccurrence.samples(declaration);
         Sampling<Map<String, Object>, Object, String> sampling =
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
@@ -424,7 +417,7 @@ public final class DeclaredRun implements Declared {
         } else {
             point = services.configurePoint(declaration.service(), configuration);
         }
-        inputs.forEach(point::admit);
+        inputs.forEach(input -> point.admit(InputOccurrence.serviceValue(input)));
         Map<String, String> covariates =
                 new LinkedHashMap<>(point.configurationCovariates());
         covariates.putAll(covariateFeed);
@@ -436,12 +429,12 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public String judgedInput(Object input) {
-                return JudgedText.of(input);
+                return JudgedText.of(InputOccurrence.serviceValue(input));
             }
 
             @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
-                return point.invoke(input, tracker::recordTokens);
+                return point.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
             }
 
             @Override
@@ -583,7 +576,6 @@ public final class DeclaredRun implements Declared {
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, claims.tolerateByCriterion(), claims.power(),
                 registry, judges);
-        compiler.validateEagerly();
         Criteria<String> criteria = compiler.compile();
         // Each judge the contract uses is part of the run's identity.
         covariates.putAll(judges.covariates());
@@ -595,7 +587,7 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public String judgedInput(Object input) {
-                return JudgedText.of(input);
+                return JudgedText.of(InputOccurrence.serviceValue(input));
             }
 
             @Override
@@ -604,9 +596,9 @@ public final class DeclaredRun implements Declared {
                 // cost accounting listens through the sink; a bare code
                 // binding has no token notion.
                 if (defined != null) {
-                    return defined.invoke(input, tracker::recordTokens);
+                    return defined.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
                 }
-                return invoker.invoke(input);
+                return invoker.invoke(InputOccurrence.serviceValue(input));
             }
 
             @Override
@@ -649,11 +641,9 @@ public final class DeclaredRun implements Declared {
             }
         };
 
-        List<Object> inputs = declaration.inputs().stream()
-                .map(InputDeclaration::value)
-                .toList();
+        List<Object> inputs = InputOccurrence.samples(declaration);
         if (defined != null) {
-            inputs.forEach(defined::admit);
+            inputs.forEach(input -> defined.admit(InputOccurrence.serviceValue(input)));
         }
         return new Instantiated(declaration, contract, inputs);
     }

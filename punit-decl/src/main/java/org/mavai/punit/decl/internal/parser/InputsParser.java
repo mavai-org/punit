@@ -54,11 +54,26 @@ final class InputsParser {
             if (exchange && !keys.contains("expected")) {
                 inputs.add(InputDeclaration.bare(
                         judgedExchange(requireMapping(entry, where), where)));
-            } else if (exchange || keys.equals(Set.of("input", "expected"))) {
+            } else if (exchange || (keys.contains("input") && (keys.contains("values") || keys.contains("expected")))) {
                 Map<String, Object> pair = requireMapping(entry, where);
+                if (!exchange && !Set.of("input", "expected", "values").containsAll(keys)) {
+                    throw fail(where + ": invalid input binding shape: unknown ordinary input key");
+                }
+                Map<String, Object> values = Map.of();
+                if (pair.containsKey("values")) {
+                    if (!(pair.get("values") instanceof Map<?, ?> mapping)
+                            || mapping.keySet().stream().anyMatch(key -> !(key instanceof String s) || s.isEmpty())) {
+                        throw fail(where + ": values must be a mapping with non-empty string names");
+                    }
+                    values = requireMapping(pair.get("values"), where);
+                }
                 Object inputValue = exchange
                         ? judgedExchange(pair, where)
                         : normalised(pair.get("input"), where, baseDir, roots);
+                if (!pair.containsKey("expected")) {
+                    inputs.add(new InputDeclaration(inputValue, List.of(), values));
+                    continue;
+                }
                 String expectedWhere = "expected for input '" + display(inputValue) + "'";
                 Object expected = pair.get("expected");
                 List<?> expectedEntries = expected instanceof Map<?, ?> single
@@ -78,7 +93,7 @@ final class InputsParser {
                         throw fail(expectedWhere + ": `parses:` is a criterion-level form");
                     }
                 }
-                inputs.add(new InputDeclaration(inputValue, forms));
+                inputs.add(new InputDeclaration(inputValue, forms, values));
             } else {
                 inputs.add(InputDeclaration.bare(normalised(entry, where, baseDir, roots)));
             }
@@ -187,7 +202,7 @@ final class InputsParser {
     }
 
     /** A {@code rubric:} operand — non-empty inline text, or {@code {file: <path>}} read as UTF-8 text. */
-    private static String rubricText(Object value, String where, Path baseDir, Roots roots) {
+    static String rubricText(Object value, String where, Path baseDir, Roots roots) {
         boolean inline = value instanceof String text && !text.isEmpty();
         boolean fileReference = value instanceof Map<?, ?> reference
                 && reference.size() == 1

@@ -77,6 +77,10 @@ public enum PostconditionForm {
         return category == Category.JUDGED;
     }
 
+    public boolean acceptsBoundOperand() {
+        return stringForm() || (scalarValue() && this != IS_NULL) || collective();
+    }
+
     /** Whether the form may carry a {@code path:} under a declared view. */
     public boolean pathCapable() {
         return stringForm() || scalarValue() || collective() || judged();

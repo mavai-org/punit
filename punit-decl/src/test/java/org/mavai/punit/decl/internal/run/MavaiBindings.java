@@ -14,6 +14,11 @@ import org.mavai.punit.decl.Transform;
  */
 class MavaiBindings {
 
+    @Binding("boolean-label")
+    String label(Boolean open) {
+        return open ? "open" : "closed";
+    }
+
     @Binding("greeting-service")
     String greet(String name) {
         return "hello " + name + "!";

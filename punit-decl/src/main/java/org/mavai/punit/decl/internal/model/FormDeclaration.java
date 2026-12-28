@@ -29,7 +29,14 @@ public record FormDeclaration(
         String view,
         String path,
         boolean optional,
-        String rubric) {
+        String rubric,
+        String binding,
+        java.util.List<FormDeclaration> byInput) {
+
+    public FormDeclaration(PostconditionForm form, Object argument, String view, String path,
+            boolean optional, String rubric) {
+        this(form, argument, view, path, optional, rubric, null, java.util.List.of());
+    }
 
     /** A required form — the default; every check is non-negotiable until marked. */
     public FormDeclaration(PostconditionForm form, Object argument, String view, String path) {
@@ -41,6 +48,7 @@ public record FormDeclaration(
 
     /** This form with its defaulted subject resolved to the given view. */
     public FormDeclaration withView(String resolved) {
-        return new FormDeclaration(form, argument, resolved, path, optional, rubric);
+        return new FormDeclaration(form, argument, resolved, path, optional, rubric, binding,
+                byInput.stream().map(item -> item.withView(resolved)).toList());
     }
 }

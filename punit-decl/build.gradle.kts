@@ -1,4 +1,7 @@
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipFile
 
 plugins {
     id("signing")
@@ -28,14 +31,11 @@ dependencies {
 }
 
 // ---------------------------------------------------------------------------------
-// Published declarative-format corpus (mavai-R releases): the conformance
-// oracle for the contract and services formats. Fetched from the release
-// pinned by `mavaiRFormatsTag` (gradle.properties), mirroring punit-core's fetch;
-// -PformatsDir=/path/to/mavai-R/inst/formats sources a local checkout
-// instead (for working against merged-but-untagged corpus content).
-
+// The full commit pin covers merged formats before their first release.
+// Continue to accept the existing -PmavaiRFormatsTag release override.
 val publishedFormatsDir = layout.buildDirectory.dir("published-formats")
-val mavaiRFormatsTag = providers.gradleProperty("mavaiRFormatsTag")
+val formatsRef = providers.gradleProperty("mavaiRFormatsTag")
+    .orElse(providers.gradleProperty("mavaiRFormatsRef"))
 
 val fetchPublishedFormats by tasks.registering {
     description = "Fetches the pinned mavai-R declarative-format corpus"
@@ -63,30 +63,49 @@ val fetchPublishedFormats by tasks.registering {
             logger.lifecycle("Using local declarative-format corpus: $srcDir")
             return@doLast
         }
-        val tag = mavaiRFormatsTag.get()
-        require(tag.matches(Regex("^v\\d+\\.\\d+\\.\\d+$"))) {
-            "mavaiRFormatsTag must name a mavai-R release tag (vX.Y.Z), got '$tag'"
+        val ref = formatsRef.get()
+        val commit = ref.matches(Regex("[0-9a-f]{40}"))
+        require(commit || ref.matches(Regex("v\\d+\\.\\d+\\.\\d+"))) {
+            "Expected a full mavai-R commit or vX.Y.Z release tag, got '$ref'"
         }
-
-        val cacheZip = layout.buildDirectory
-            .file("formats-cache/formats-$tag.zip").get().asFile
+        val prefix = if (commit) "mavai-R-$ref/inst/formats/" else ""
+        val cacheZip = layout.buildDirectory.file("formats-cache/formats-$ref.zip").get().asFile
         if (!cacheZip.exists()) {
+            check(!gradle.startParameter.isOffline) {
+                "The format archive for $ref is not cached. Supply a local corpus with -PformatsDir."
+            }
+            val url = if (commit) {
+                "https://github.com/mavai-org/mavai-R/archive/$ref.zip"
+            } else {
+                "https://github.com/mavai-org/mavai-R/releases/download/$ref/formats-$ref.zip"
+            }
             cacheZip.parentFile.mkdirs()
-            val assetUrl = URI(
-                "https://github.com/mavai-org/mavai-R/releases/download/$tag/formats-$tag.zip"
-            ).toURL()
-            assetUrl.openStream().use { input ->
-                cacheZip.outputStream().use { output -> input.copyTo(output) }
+            val download = Files.createTempFile(cacheZip.parentFile.toPath(), "formats-", ".zip")
+            try {
+                URI(url).toURL().openStream().use { input ->
+                    Files.copy(input, download, StandardCopyOption.REPLACE_EXISTING)
+                }
+                ZipFile(download.toFile()).use { archive ->
+                    check(archive.getEntry("${prefix}manifest.yaml") != null) {
+                        "Missing format manifest in $url"
+                    }
+                }
+                Files.move(download, cacheZip.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                Files.deleteIfExists(download)
             }
         }
-
-        if (destDir.exists()) destDir.deleteRecursively()
-        destDir.mkdirs()
-        copy {
-            from(zipTree(cacheZip))
+        sync {
+            from(zipTree(cacheZip)) {
+                if (commit) {
+                    include("$prefix**")
+                    eachFile { path = path.removePrefix(prefix) }
+                    includeEmptyDirs = false
+                }
+            }
             into(destDir)
         }
-        logger.lifecycle("Fetched published declarative-format corpus: $tag")
+        logger.lifecycle("Using declarative-format corpus: $ref")
     }
 }
 

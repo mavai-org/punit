@@ -1,0 +1,11 @@
+format: mavai-contract/1
+contract: duplicate-bound-booleans
+service: boolean-label
+criteria:
+  - name: labelled
+    equals: {from-input: label}
+inputs:
+  - input: true
+    values: {label: open}
+  - input: true
+    values: {label: closed}

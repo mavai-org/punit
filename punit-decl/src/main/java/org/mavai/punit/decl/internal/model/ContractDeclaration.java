@@ -57,6 +57,11 @@ public record ContractDeclaration(
         return inputs.stream().anyMatch(InputDeclaration::hasExpectations);
     }
 
+    public boolean hasBoundOperands() {
+        return criteria.stream().flatMap(criterion -> criterion.forms().stream())
+                .anyMatch(form -> form.binding() != null);
+    }
+
     @Override
     public Map<String, String> transforms() {
         return Map.copyOf(transforms);
