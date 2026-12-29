@@ -25,6 +25,11 @@ class AssessmentExchangeTest {
     @TempDir Path directory;
 
     static class Bindings {
+        @org.mavai.punit.decl.Binding("echo-input")
+        String echo(String input) {
+            return input;
+        }
+
         static boolean verdictRun;
         static int witnessCalls;
         static boolean varied;
@@ -130,6 +135,129 @@ class AssessmentExchangeTest {
 
     private static PUnit.Declared empirical(Path services) {
         return PUnit.declared("empirical-assessment").services(services).bindings(Bindings.class);
+    }
+
+    @Test
+    void boundSetIgnoresRepeatedMembersAndPreservesLiteralAndLegacyCounts() throws Exception {
+        Path services = directory.resolve("services.yml");
+        Files.writeString(services, "format: mavai-services/1\nservices: {spare: {type: local-catalogue, configuration: {temperature: 0.5}}}");
+        String old = System.setProperty("punit.baseline.dir", directory.toString());
+        try {
+            PUnit.declared("bound-set-equality").services(services).bindings(Bindings.class).samples(8).measure();
+            Path file;
+            try (var paths = Files.list(directory)) {
+                file = paths.filter(path -> path.toString().endsWith(".yaml")).findFirst().orElseThrow();
+            }
+            var document = (Map<?, ?>) new org.snakeyaml.engine.v2.api.Load(
+                    org.snakeyaml.engine.v2.api.LoadSettings.builder().build()).loadFromString(Files.readString(file));
+            var criteria = (Map<?, ?>) document.get("criteria");
+            var standings = (Map<?, ?>) ((Map<?, ?>) criteria.get("typed-members")).get("standings");
+            var rows = (List<?>) standings.get("rows");
+            for (int i = 0; i < 8; i++) {
+                assertThat(passCount(rows, i, "postconditions[1].equals-set")).isEqualTo(i < 3 ? 1 : 0);
+            }
+            assertThat(passCount(rows, 0, "postconditions[2].equals-set")).isZero();
+            assertThat(passCount(rows, 1, "postconditions[2].equals-set")).isEqualTo(1);
+            assertThat(passCount(rows, 0, "postconditions[3].contains-set")).isZero();
+            assertThat(passCount(rows, 1, "postconditions[3].contains-set")).isEqualTo(1);
+            assertThat(passCount(rows, 0, "input 0:")).isZero();
+            assertThat(passCount(rows, 1, "input 1:")).isEqualTo(1);
+        } finally {
+            if (old == null) System.clearProperty("punit.baseline.dir");
+            else System.setProperty("punit.baseline.dir", old);
+        }
+    }
+
+    private static int passCount(List<?> rows, int index, String checkPrefix) {
+        return rows.stream().map(row -> (Map<?, ?>) row).filter(row -> row.get("inputIndex").equals(index)
+                && row.get("check").toString().startsWith(checkPrefix)).mapToInt(row -> (int) row.get("passed"))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void fingerprintsDistinguishSetAndMultisetOperationsInMixedContracts() throws Exception {
+        String yaml;
+        try (var resource = getClass().getResourceAsStream("bound-set-equality.yaml")) {
+            yaml = new String(resource.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String original = assessment(yaml);
+        // Repeating one bound equality operand changes neither its score nor its identity.
+        assertThat(assessment(yaml.replace("expected: [1, 1]", "expected: [1]"))).isEqualTo(original);
+        // Literal criterion, legacy expectation and containment changes independently invalidate the baseline.
+        assertThat(assessment(yaml.replace("- {path: \"$[*]\", equals-set: [1, 1]}",
+                "- {path: \"$[*]\", equals-set: [1]}"))).isNotEqualTo(original);
+        assertThat(assessment(yaml.replace("expected: {in: doc, path: \"$[*]\", equals-set: [1, 1]}",
+                "expected: {in: doc, path: \"$[*]\", equals-set: [1]}"))).isNotEqualTo(original);
+        assertThat(assessment(yaml.replace("required: [1, 1]", "required: [1]"))).isNotEqualTo(original);
+        // Even a unique literal operand and its unique bound counterpart differ on repeated actual members.
+        String common = """
+                format: mavai-contract/1
+                contract: same-input
+                service: echo-input
+                transforms: {doc: json}
+                criteria:
+                  - name: checked
+                    postconditions:
+                      - parses: doc
+                      - {path: "$[*]", contains-set: {from-input: anchor}}
+                      - {path: "$[*]", equals-set: %s}
+                inputs:
+                  - input: '[1, 1]'
+                    values: {anchor: [1], members: [1]}
+                """;
+        assertThat(assessment(common.formatted("[1]"))).isNotEqualTo(assessment(common.formatted("{from-input: members}")));
+    }
+
+    private record SetIdentity(String operator, String source, String members, String digest) {}
+
+    @Test
+    void sharedSetIdentityVectors() throws Exception {
+        // Retain these expected digests under the current published format pin. When the
+        // newer oracle is supplied, compare the declarations against its vectors directly.
+        List<SetIdentity> vectors = List.of(
+                new SetIdentity("equals-set", "bound", "[\"a\"]", "05f255b5e7b51285bff1ff8f2d0e6ecc8f8edf680abf2ee79c26b57d39783701"),
+                new SetIdentity("equals-set", "bound", "[\"a\", \"a\"]", "05f255b5e7b51285bff1ff8f2d0e6ecc8f8edf680abf2ee79c26b57d39783701"),
+                new SetIdentity("equals-set", "literal", "[\"a\"]", "d0b953a6dc6a7aaa1a3147b7ed166967226fe26f6a5cac9b3789fecaa00c7c24"),
+                new SetIdentity("equals-set", "literal", "[\"a\", \"a\"]", "01461e1216fa8349a01e899526fb980061852815b7d599d97c142a9293c207a5"),
+                new SetIdentity("equals-set", "legacy", "[\"a\"]", "d0b953a6dc6a7aaa1a3147b7ed166967226fe26f6a5cac9b3789fecaa00c7c24"),
+                new SetIdentity("contains-set", "bound", "[\"a\", \"a\"]", "69a989de24876bc721c0fe1a4dd5738e803b36968c2cb24ad32d578f84b33afc"),
+                new SetIdentity("contains-set", "bound", "[\"a\"]", "75d8db01eb71976a475ef0629c9ea355f8f09d1110230e14aa9d0c13e2ee74aa"));
+        Path shared = Path.of(System.getProperty("punit.formats.dir"), "corpus/bindings/set-equality.json");
+        if (Files.isRegularFile(shared)) {
+            var external = new java.util.ArrayList<SetIdentity>();
+            for (var vector : new ObjectMapper().readTree(shared.toFile()).get("identity")) {
+                if (vector.get("operator").asText().equals("contains-set")
+                        && vector.get("comparison").asText().equals("membership")) continue;
+                external.add(new SetIdentity(vector.get("operator").asText(), vector.get("source").asText(),
+                        vector.get("expected").toString(), vector.get("digest").asText()));
+            }
+            assertThat(external).hasSameSizeAs(vectors);
+            vectors = external;
+        }
+        for (SetIdentity vector : vectors) {
+            String operand = vector.source().equals("bound") ? "{from-input: members}" : vector.members();
+            String check = "{in: ids, path: '$[*]', " + vector.operator() + ": " + operand + "}";
+            String yaml = """
+                    format: mavai-contract/1
+                    contract: matching
+                    service: catalogue
+                    transforms: {ids: json}
+                    criteria:
+                      - name: correct
+                        postconditions:
+                          - contains: {from-input: anchor}
+                    """ + (vector.source().equals("legacy") ? "" : "      - " + check + "\n")
+                    + "inputs:\n  - input: question\n    values: {anchor: a, members: " + vector.members() + "}\n"
+                    + (vector.source().equals("legacy") ? "    expected: " + check + "\n" : "");
+            assertThat(assessment(yaml)).as("%s %s %s", vector.operator(), vector.source(), vector.members())
+                    .isEqualTo(vector.digest());
+        }
+    }
+
+    private static String assessment(String yaml) {
+        var profile = new LinkedHashMap<String, String>();
+        AssessmentIdentity.add(ContractParser.parse(yaml), profile);
+        return profile.get(AssessmentIdentity.NAME);
     }
 
     @Test

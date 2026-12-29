@@ -214,7 +214,8 @@ final class CriteriaCompiler {
         List<Check> checks = new ArrayList<>();
         for (FormDeclaration literal : form.byInput()) {
             try {
-                checks.add(compileForm(literal));
+                checks.add(literal.form() == PostconditionForm.EQUALS_SET
+                        ? compileBoundSetEquality(literal, label) : compileForm(literal));
             } catch (ContractConfigurationException error) {
                 throw new ContractConfigurationException(criterion + ", inputs[" + checks.size() + "], "
                         + label + " from-input " + form.binding() + ": invalid input binding: " + error.getMessage(), error);
@@ -506,7 +507,21 @@ final class CriteriaCompiler {
     }
 
     private Check compileSetForm(FormDeclaration form, String name) {
-        CollectiveJudge judge = collectiveJudge(form);
+        return compileSetForm(form, name, collectiveJudge(form));
+    }
+
+    private Check compileBoundSetEquality(FormDeclaration form, String name) {
+        var expected = SetElements.multiset((List<?>) form.argument()).keySet();
+        return compileSetForm(form, name, selected -> {
+            // A structured member cannot equal any scalar allowed in a bound operand.
+            boolean allScalars = selected.stream().allMatch(value -> value == null
+                    || value instanceof Boolean || value instanceof Number || value instanceof String);
+            return allScalars && SetElements.multiset(selected).keySet().equals(expected)
+                    ? null : "selected members differ from the expected set";
+        });
+    }
+
+    private Check compileSetForm(FormDeclaration form, String name, CollectiveJudge judge) {
         // The parser guarantees a declared view and a path — a collection
         // only exists as a selection. The empty selection is the empty
         // collection: count-equals: 0 holds, a non-empty operand fails.

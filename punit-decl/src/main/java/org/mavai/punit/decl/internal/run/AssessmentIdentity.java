@@ -51,10 +51,10 @@ final class AssessmentIdentity {
                 int ordinal = 0;
                 for (FormDeclaration form : criterion.forms()) {
                     FormDeclaration resolved = form.binding() == null ? form : form.byInput().get(index);
-                    checks.add(check(criterion, ordinal++, resolved));
+                    checks.add(check(criterion, ordinal++, resolved, form.binding() != null));
                 }
                 for (FormDeclaration legacy : input.expected()) {
-                    checks.add(check(criterion, ordinal++, legacy));
+                    checks.add(check(criterion, ordinal++, legacy, false));
                 }
             }
             rows.add(List.of(canonicalInput(input.value()), checks));
@@ -63,38 +63,45 @@ final class AssessmentIdentity {
         return json(List.of(NAME, rows));
     }
 
-    private static Object check(CriterionDeclaration criterion, int ordinal, FormDeclaration form) {
+    private static Object check(CriterionDeclaration criterion, int ordinal, FormDeclaration form, boolean bound) {
         var slack = criterion.optionalSlack();
         Object budget = slack == null ? null : slack.count() == null ? slack.display() : slack.count();
         return Arrays.asList(criterion.name(), ordinal, form.form().key(), form.view(), form.path(),
-                form.form().judged() ? form.argument() : null, form.optional(), budget, operand(form));
+                form.form().judged() ? form.argument() : null, form.optional(), budget, operand(form, bound));
     }
 
-    private static Object operand(FormDeclaration form) {
+    private static Object operand(FormDeclaration form, boolean bound) {
         Object value = form.argument();
         if (form.form().numeric()) {
             return NumericValue.of(value).stripTrailingZeros().toPlainString();
         }
         return switch (form.form()) {
             case JUDGE -> form.rubric();
-            case EQUALS_SET, CONTAINS_SET -> members((List<?>) value);
+            case EQUALS_SET -> bound ? members((List<?>) value, true)
+                    : List.of("multiset", members((List<?>) value, false));
+            case CONTAINS_SET -> {
+                List<?> counted = members((List<?>) value, false);
+                yield counted.stream().distinct().count() == counted.size() ? counted : List.of("multiset", counted);
+            }
             case ONE_OF -> ((List<?>) value).stream().distinct()
                     .sorted(Comparator.comparing(AssessmentIdentity::json, SCALAR_ORDER)).toList();
             case SET_OF -> {
                 SetOfDeclaration set = (SetOfDeclaration) value;
-                yield List.of(members(set.required()), members(set.optional()), set.minPresent(), set.refuseExtras());
+                yield List.of(members(set.required(), true), members(set.optional(), true), set.minPresent(), set.refuseExtras());
             }
             default -> value;
         };
     }
 
-    private static List<?> members(List<?> values) {
-        return values.stream().map(value -> {
+    private static List<?> members(List<?> values, boolean distinct) {
+        var typed = values.stream().map(value -> {
             if (value == null) return Arrays.asList("null", null);
             if (value instanceof Boolean) return List.of("boolean", value);
             if (value instanceof Number) return List.of("number", NumericValue.of(value).stripTrailingZeros().toPlainString());
             return List.of("string", value);
-        }).distinct().sorted(Comparator.comparing(AssessmentIdentity::json, SCALAR_ORDER)).toList();
+        });
+        return (distinct ? typed.distinct() : typed)
+                .sorted(Comparator.comparing(AssessmentIdentity::json, SCALAR_ORDER)).toList();
     }
 
     static InputSupplier<Object> supplier(ContractDeclaration declaration, List<Object> samples) {

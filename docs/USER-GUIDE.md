@@ -380,6 +380,12 @@ invocation stub and the TODOs, delete the YAML. Nothing round-trips:
 from that moment the class is the contract, and the rest of this
 guide is its manual.
 
+### Comparing collections with input-bound operands
+
+In a YAML contract, `equals-set: {from-input: ids}` asks whether the selected response and the input’s `values.ids` contain the same distinct members. Reordering or repeating a member on either side preserves both the result and the assessment identity. A response containing `["hours", "hours"]` therefore meets a bound expectation of `["hours"]`. Numbers compare by numeric value. Strings, numbers, booleans and null retain their distinct types.
+
+A literal criterion such as `equals-set: [hours, hours]` and a legacy `inputs[].expected` check both require two occurrences of `hours`. A `contains-set` check also counts required occurrences, including when its operand comes from the input. A change to one of these multiplicities requires fresh measurement on a contract that uses bound operands.
+
 ---
 
 ## Part 1: The Service Contract — the shared correctness target
