@@ -323,7 +323,7 @@ confidence for its stipulated bars.
 transforms (`transforms: {basket: json}`) and per-check subjects
 (`in:`/`path:` with RFC 9535 JSONPath), the full postcondition
 vocabulary (string, numeric, boolean, set forms, the graded
-`set-of:` claim), per-input `expected:` blocks, `optional:` checks
+`set-of:` claim), criterion operands bound to per-input `values`, `optional:` checks
 under a criterion's `optional-slack:` budget, explicit `latency:`
 ceilings, and `roots:` named path anchors for file-sourced inputs.
 The format is shared with the whole mavai family — a contract file is
@@ -380,7 +380,91 @@ invocation stub and the TODOs, delete the YAML. Nothing round-trips:
 from that moment the class is the contract, and the rest of this
 guide is its manual.
 
-### Comparing collections with input-bound operands
+### Judging responses with input-bound operands
+
+A museum desk can answer a question directly and still give the wrong opening time. Declare two criteria so that you can measure those properties independently. In `mavai-services.yaml`, the desk and catalogue produce responses. The two `language-model-judge` services assess responses using versioned stock prompts. These `mock/...` model names belong to the local museum scenario.
+
+```yaml
+format: mavai-services/1
+services:
+  catalogue:
+    type: language-model
+    configuration:
+      model: mock/catalogue
+      system-prompt: Answer the museum visitor.
+  visitor-desk:
+    type: language-model
+    configuration:
+      model: mock/visitor-desk
+      system-prompt: Answer the museum visitor.
+  answered:
+    type: language-model-judge
+    configuration:
+      model: mock/museum-judge
+      system-prompt:
+        stock: judge/answers-the-question@1
+  equivalent:
+    type: language-model-judge
+    configuration:
+      model: mock/museum-judge
+      system-prompt:
+        stock: judge/equivalent@1
+```
+
+In `visitor.yaml`, each criterion names its judge. The author chooses the key `reference-answer`. When a sample selects an input entry, `{from-input: reference-answer}` supplies that entry’s value as the complete rubric. Place the mapping in the operand position, outside any quoted prompt text.
+
+```yaml
+format: mavai-contract/1
+contract: desk-visitor-questions
+service: visitor-desk
+criteria:
+  - name: answered
+    judge: answered
+  - name: equivalent
+    judge: equivalent
+    rubric: {from-input: reference-answer}
+inputs:
+  - input: When does the gallery open?
+    values:
+      reference-answer: Opening time is 10 am.
+  - input: When is entry free?
+    values:
+      reference-answer: There is no admission charge on Tuesdays.
+```
+
+For the first question, the desk receives only “When does the gallery open?”. Both judges receive that question and the desk’s response. Only the equivalence judge also receives “Opening time is 10 am.”. In the mock scenario the desk answers 6 pm, so `answered` passes and `equivalent` fails on that trial. Measure records an observation for each criterion. A probabilistic test uses each criterion’s declared threshold or matching empirical baseline to decide its verdict. A judge may also return `cannot-judge`, leaving that judgement undecided.
+
+The same lookup works for deterministic comparisons. In `retrieval.yaml`, `parses` checks that the response is valid JSON and `$[*]` selects the passage IDs. Each question supplies its own expected IDs.
+
+```yaml
+format: mavai-contract/1
+contract: retrieved-passages
+service: catalogue
+transforms: {ids: json}
+criteria:
+  - name: expected-passages
+    threshold: 0.8
+    postconditions:
+      - parses: ids
+      - in: ids
+        path: "$[*]"
+        equals-set: {from-input: passage-ids}
+inputs:
+  - input: When does the gallery open?
+    values:
+      passage-ids: [hours]
+  - input: What are the gallery hours and when is entry free?
+    values:
+      passage-ids: [tickets, hours]
+```
+
+If the catalogue returns `["hours"]` for both questions, the first observation passes and the second fails because `tickets` is missing. Measure records one success in two trials for `expected-passages`.
+
+Supply every referenced key on every input entry, with the type its check accepts. Two entries with identical question text may supply different values. An unused value adds no check. Changing a used reference answer changes the whole contract’s assessment and calls for a fresh empirical baseline.
+
+Legacy `inputs[].expected` still runs its checks for the entries that declare them, under its existing single-criterion rule. It produces one deprecation warning per contract. Migrate a shared check by moving it to the criterion and supplying its operand on each entry. Keep a sparse legacy check if applying it to every input would change what you measure.
+
+In the test package, `PUnit.declared("desk-visitor-questions").samples(2).measure()` measures the two visitor inputs. The [museum integration test](../punit-lm/src/mockServerTest/java/org/mavai/punit/lm/mockserver/museum/InputBoundRunTest.java) supplies the services file and points the model endpoint at mavai-mock-lm 0.1.0. From the repository root, run `./gradlew :punit-lm:mockServerTest --tests '*InputBoundRunTest'`.
 
 In a YAML contract, `equals-set: {from-input: ids}` asks whether the selected response and the input’s `values.ids` contain the same distinct members. Reordering or repeating a member on either side preserves both the result and the assessment identity. A response containing `["hours", "hours"]` therefore meets a bound expectation of `["hours"]`. Numbers compare by numeric value. Strings, numbers, booleans and null retain their distinct types.
 
@@ -991,16 +1075,7 @@ domain: if you depend on a judgement, write the judge's instruction for
 your own case and measure it.
 
 **A rubric is a reference the judge compares against**, one per input.
-In a contract file it sits beside the judge under an input's
-`expected:`. In code it is read from the input:
-
-```yaml
-inputs:
-  - input: "How much paracetamol can an adult take in a day?"
-    expected:
-      - judge: equivalent
-        rubric: "At most 4 g in 24 hours, in doses of 500 mg to 1 g."
-```
+On a YAML criterion, write `rubric: {from-input: reference-answer}` beside `judge: equivalent` and supply `values.reference-answer` on each input. See [Judging responses with input-bound operands](#judging-responses-with-input-bound-operands) for the contract and services files. In Java the rubric function reads the reference from the input:
 
 ```java
 Judge equivalent = Judges.configure("equivalent", Map.of(
