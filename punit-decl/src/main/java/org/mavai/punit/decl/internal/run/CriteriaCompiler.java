@@ -137,10 +137,21 @@ final class CriteriaCompiler {
             if (form.binding() != null) {
                 decl = addBound(decl, criterion.name(), index, form);
             } else if (form.form() == PostconditionForm.JUDGE) {
-                decl = decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form));
+                decl = declaration.hasBoundOperands()
+                        ? decl.judgedBy("postconditions[" + index + "].judge", judgeWithoutRubric(form),
+                                judgedSubject(form), java.util.Optional.empty())
+                        : decl.judgedBy(judgeWithoutRubric(form), judgedSubject(form));
             } else {
                 Check check = compileForm(form);
-                decl = decl.satisfies(check.name(), response -> check.evaluate((String) response));
+                if (declaration.hasBoundOperands()) {
+                    String label = "postconditions[" + index + "]." + form.form().key();
+                    decl = decl.where(label, InputCheck.<String>observing((input, response) ->
+                            new InputCheck.Observation(check.evaluate(response),
+                                    new org.mavai.punit.api.PostconditionResult.Evidence(
+                                            form.form().key(), form.path(), null, null))));
+                } else {
+                    decl = decl.satisfies(check.name(), response -> check.evaluate((String) response));
+                }
             }
             if (form.optional()) {
                 decl = decl.optional();
@@ -195,21 +206,47 @@ final class CriteriaCompiler {
     private CriterionDecl<String> addBound(CriterionDecl<String> decl, String criterion,
             int index, FormDeclaration form) {
         if (form.form().judged()) {
-            return decl.judgedBy(judgeWithRubric(form), judgedSubject(form),
-                    RubricSource.forInputs(input -> form.byInput().get(InputOccurrence.ordinal(input)).rubric()));
+            return decl.judgedBy("postconditions[" + index + "].judge", judgeWithRubric(form), judgedSubject(form),
+                    java.util.Optional.of(RubricSource.forInputs(
+                            input -> form.byInput().get(InputOccurrence.ordinal(input)).rubric())));
         }
         String label = "postconditions[" + index + "]." + form.form().key();
         List<Check> checks = new ArrayList<>();
         for (FormDeclaration literal : form.byInput()) {
             try {
-                checks.add(compileForm(literal));
+                checks.add(literal.form() == PostconditionForm.EQUALS_SET
+                        ? compileBoundSetEquality(literal, label) : compileForm(literal));
             } catch (ContractConfigurationException error) {
                 throw new ContractConfigurationException(criterion + ", inputs[" + checks.size() + "], "
                         + label + " from-input " + form.binding() + ": invalid input binding: " + error.getMessage(), error);
             }
         }
-        return decl.where(label, InputCheck.<String>satisfying((input, response) ->
-                checks.get(InputOccurrence.ordinal(input)).evaluate(response)));
+        return decl.where(label, InputCheck.<String>observing((input, response) -> {
+            int ordinal = InputOccurrence.ordinal(input);
+            FormDeclaration effective = form.byInput().get(ordinal);
+            String[] observed = {null};
+            Outcome<?> outcome = checks.get(ordinal).evaluation().evaluate(response,
+                    value -> observed[0] = excerpt(value));
+            var evidence = new org.mavai.punit.api.PostconditionResult.Evidence(form.form().key(),
+                    form.path(), excerpt(effective.argument()), observed[0]);
+            if (outcome instanceof Outcome.Fail<?>) {
+                outcome = Outcome.fail("postcondition", label + " did not hold");
+            }
+            return new InputCheck.Observation(outcome, evidence);
+        }));
+    }
+
+    private static String excerpt(Object value) {
+        if (value instanceof String text) return text;
+        if (value instanceof SetOfDeclaration set) {
+            Map<String, Object> fields = new java.util.LinkedHashMap<>();
+            fields.put("required", set.required());
+            fields.put("optional", set.optional());
+            fields.put("min-present", set.minPresent());
+            fields.put("refuse-extras", set.refuseExtras());
+            return AssessmentIdentity.json(fields);
+        }
+        return AssessmentIdentity.json(value);
     }
 
     private static ThresholdOrigin origin(String key) {
@@ -280,12 +317,12 @@ final class CriteriaCompiler {
     /** One compiled postcondition form: a name and its evaluation. */
     record Check(String name, Evaluation evaluation) {
         Outcome<?> evaluate(String response) {
-            return evaluation.evaluate(response);
+            return evaluation.evaluate(response, ignored -> {});
         }
     }
 
     interface Evaluation {
-        Outcome<?> evaluate(String response);
+        Outcome<?> evaluate(String response, java.util.function.Consumer<Object> observed);
     }
 
     Check compileForm(FormDeclaration form) {
@@ -303,7 +340,7 @@ final class CriteriaCompiler {
                 // Force the registry's refusal, which names the known checks.
                 registry.applyCheck(checkName, "");
             }
-            return new Check(name, response -> {
+            return new Check(name, (response, observed) -> {
                 Object subject = response;
                 if (!form.view().equals(FormDeclaration.RAW_VIEW)) {
                     Outcome<Object> parsed = views.view(form.view(), response);
@@ -317,7 +354,7 @@ final class CriteriaCompiler {
         }
         if (form.form() == PostconditionForm.PARSES) {
             String view = (String) form.argument();
-            return new Check(name, response -> {
+            return new Check(name, (response, observed) -> {
                 Outcome<Object> parsed = views.view(view, response);
                 return parsed instanceof Outcome.Fail<?> fail ? fail : Outcome.ok();
             });
@@ -330,18 +367,22 @@ final class CriteriaCompiler {
         }
         StringMatch match = stringMatch(form);
         if (form.view().equals(FormDeclaration.RAW_VIEW)) {
-            return new Check(name, response -> match.holds(response)
+            return new Check(name, (response, observed) -> {
+                observed.accept(response);
+                return match.holds(response)
                     ? Outcome.ok()
-                    : Outcome.fail("postcondition", name + " — response did not satisfy it"));
+                    : Outcome.fail("postcondition", name + " — response did not satisfy it");
+            });
         }
         String transformation = views.transformation(form.view());
         if (form.path() == null) {
-            return new Check(name, response -> {
+            return new Check(name, (response, observed) -> {
                 Outcome<Object> parsed = views.view(form.view(), response);
                 if (parsed instanceof Outcome.Fail<?> fail) {
                     return fail;
                 }
                 Object value = ((Outcome.Ok<Object>) parsed).value();
+                observed.accept(value);
                 if (!(value instanceof String text)) {
                     return Outcome.fail("postcondition", name + " — the view's value is not "
                             + "text; a string form needs a text subject");
@@ -352,7 +393,7 @@ final class CriteriaCompiler {
             });
         }
         Selection selection = compileSelection(transformation, form.path());
-        return new Check(name, response -> {
+        return new Check(name, (response, observed) -> {
             Outcome<Object> parsed = views.view(form.view(), response);
             if (parsed instanceof Outcome.Fail<?> fail) {
                 return fail;
@@ -364,6 +405,7 @@ final class CriteriaCompiler {
             } catch (RuntimeException error) {
                 return Outcome.fail("postcondition", name + " — selection failed: " + error.getMessage());
             }
+            observed.accept(selected.size() == 1 ? selected.get(0) : selected);
             if (selected.isEmpty()) {
                 return Outcome.fail("postcondition", name + " — path selected nothing");
             }
@@ -418,21 +460,26 @@ final class CriteriaCompiler {
     private Check compileScalarValueForm(FormDeclaration form, String name) {
         ValueJudge judge = valueJudge(form);
         if (form.view().equals(FormDeclaration.RAW_VIEW)) {
-            return new Check(name, response -> judged(name, judge.failure(response)));
+            return new Check(name, (response, observed) -> {
+                observed.accept(response);
+                return judged(name, judge.failure(response));
+            });
         }
         if (form.path() == null) {
-            return new Check(name, response -> {
+            return new Check(name, (response, observed) -> {
                 Outcome<Object> parsed = views.view(form.view(), response);
                 if (parsed instanceof Outcome.Fail<?> fail) {
                     return fail;
                 }
-                return judged(name, judge.failure(((Outcome.Ok<Object>) parsed).value()));
+                Object subject = ((Outcome.Ok<Object>) parsed).value();
+                observed.accept(subject);
+                return judged(name, judge.failure(subject));
             });
         }
         Selection selection = compileSelection(views.transformation(form.view()), form.path());
         // is-null is null-or-absent: a path that selects nothing holds.
         boolean emptySelectionHolds = form.form() == PostconditionForm.IS_NULL;
-        return new Check(name, response -> {
+        return new Check(name, (response, observed) -> {
             Outcome<Object> parsed = views.view(form.view(), response);
             if (parsed instanceof Outcome.Fail<?> fail) {
                 return fail;
@@ -443,6 +490,7 @@ final class CriteriaCompiler {
             } catch (RuntimeException error) {
                 return Outcome.fail("postcondition", name + " — selection failed: " + error.getMessage());
             }
+            observed.accept(selected.size() == 1 ? selected.get(0) : selected);
             if (selected.isEmpty()) {
                 return emptySelectionHolds
                         ? Outcome.ok()
@@ -459,12 +507,27 @@ final class CriteriaCompiler {
     }
 
     private Check compileSetForm(FormDeclaration form, String name) {
+        return compileSetForm(form, name, collectiveJudge(form));
+    }
+
+    private Check compileBoundSetEquality(FormDeclaration form, String name) {
+        var expected = SetElements.multiset((List<?>) form.argument()).keySet();
+        return compileSetForm(form, name, selected -> {
+            // A structured member cannot equal any scalar allowed in a bound operand.
+            boolean allScalars = selected.stream().allMatch(value -> value == null
+                    || value instanceof Boolean || value instanceof Number || value instanceof String);
+            return allScalars && SetElements.multiset(selected).keySet().equals(expected)
+                    ? null : "selected members differ from the expected set";
+        });
+    }
+
+    private Check compileSetForm(FormDeclaration form, String name, CollectiveJudge judge) {
         // The parser guarantees a declared view and a path — a collection
         // only exists as a selection. The empty selection is the empty
         // collection: count-equals: 0 holds, a non-empty operand fails.
         Selection selection = compileSelection(views.transformation(form.view()), form.path());
-        CollectiveJudge judge = collectiveJudge(form);
-        return new Check(name, response -> {
+
+        return new Check(name, (response, observed) -> {
             Outcome<Object> parsed = views.view(form.view(), response);
             if (parsed instanceof Outcome.Fail<?> fail) {
                 return fail;
@@ -475,6 +538,7 @@ final class CriteriaCompiler {
             } catch (RuntimeException error) {
                 return Outcome.fail("postcondition", name + " — selection failed: " + error.getMessage());
             }
+            observed.accept(selected);
             return judged(name, judge.failure(selected));
         });
     }

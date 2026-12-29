@@ -1,0 +1,15 @@
+format: mavai-contract/1
+contract: two-judge-checks
+service: visitor-desk
+criteria:
+  - name: repeated
+    postconditions:
+      - judge: equivalent
+        rubric: {from-input: first}
+      - judge: equivalent
+        rubric: {from-input: second}
+inputs:
+  - input: When does the gallery open?
+    values:
+      first: Opening time is 6 pm.
+      second: Opening time is 10 am.

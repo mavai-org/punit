@@ -288,7 +288,7 @@ public final class BaselineWriter {
         return duration.toString();
     }
 
-    private static Yaml yaml() {
+    static Yaml yaml() {
         DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         options.setPrettyFlow(true);

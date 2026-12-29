@@ -232,6 +232,20 @@ public final class VerdictXmlWriter {
                 }
                 w.writeAttribute("observed-fraction",
                         String.format(Locale.ROOT, "%.6f", row.observedFraction()));
+                if (row.evidence() != null) {
+                    var evidence = row.evidence();
+                    w.writeAttribute("form", evidence.form());
+                    w.writeAttribute("provenance", "criterion");
+                    if (evidence.path() != null) w.writeAttribute("path", evidence.path());
+                    if (evidence.expected() != null) w.writeAttribute("expected", evidence.expected());
+                    if (evidence.elided() > 0) w.writeAttribute("elided", Integer.toString(evidence.elided()));
+                    for (var value : evidence.observed()) {
+                        w.writeEmptyElement("observed");
+                        w.writeAttribute("excerpt", value.excerpt());
+                        w.writeAttribute("count", Integer.toString(value.count()));
+                        w.writeAttribute("held", Boolean.toString(value.held()));
+                    }
+                }
                 w.writeEndElement();
             }
             w.writeEndElement();

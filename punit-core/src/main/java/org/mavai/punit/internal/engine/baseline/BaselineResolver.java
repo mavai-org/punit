@@ -98,11 +98,28 @@ public final class BaselineResolver {
     private final Path baselineDir;
     private final BaselineReader reader;
 
+    private final String serviceName;
+    private final String inputsIdentity;
+
     public BaselineResolver(Path baselineDir) {
         this(baselineDir, new BaselineReader());
     }
 
     BaselineResolver(Path baselineDir, BaselineReader reader) {
+        this(baselineDir, reader, null, null);
+    }
+
+    BaselineResolver forAssessment(String serviceName, String inputsIdentity) {
+        return new BaselineResolver(baselineDir, reader, serviceName, inputsIdentity);
+    }
+
+    public BaselineResolver(Path directory, String serviceName, String inputsIdentity) {
+        this(directory, new BaselineReader(), Objects.requireNonNull(serviceName), Objects.requireNonNull(inputsIdentity));
+    }
+
+    private BaselineResolver(Path baselineDir, BaselineReader reader, String serviceName, String inputsIdentity) {
+        this.serviceName = serviceName;
+        this.inputsIdentity = inputsIdentity;
         this.baselineDir = Objects.requireNonNull(baselineDir, "baselineDir");
         this.reader = Objects.requireNonNull(reader, "reader");
     }
@@ -173,11 +190,8 @@ public final class BaselineResolver {
         Objects.requireNonNull(currentProfile, "currentProfile");
         Objects.requireNonNull(declarations, "declarations");
 
-        EnumeratedBaselines enumerated = enumerateCandidates(serviceContractId, factorsFingerprint);
-        BaselineSelector.SelectionReport report = enumerated.records().isEmpty()
-                ? BaselineSelector.SelectionReport.NONE
-                : BaselineSelector.selectWithReport(
-                        enumerated.records(), currentProfile, declarations);
+        EnumeratedBaselines enumerated = enumerateCandidates(serviceContractId, factorsFingerprint, currentProfile);
+        BaselineSelector.SelectionReport report = select(enumerated, currentProfile, declarations);
         Optional<BaselineRecord> selected = report.selected();
         if (selected.isEmpty()) {
             return new BaselineLookup<>(
@@ -185,7 +199,7 @@ public final class BaselineResolver {
                     Optional.empty());
         }
         BaselineRecord rec = selected.get();
-        Optional<String> sourceFile = Optional.of(rec.filename());
+        Optional<String> sourceFile = Optional.of(enumerated.sourceOf(rec));
         // Evaluate the baseline's validity window once: the same status
         // drives both the human note (warning channel) and the
         // structured `expired` flag the fail-on-expired policy reads.
@@ -343,17 +357,33 @@ public final class BaselineResolver {
             String factorsFingerprint,
             CovariateProfile currentProfile,
             List<Covariate> declarations) {
-        EnumeratedBaselines enumerated = enumerateCandidates(serviceContractId, factorsFingerprint);
+        EnumeratedBaselines enumerated = enumerateCandidates(serviceContractId, factorsFingerprint, currentProfile);
         if (enumerated.records().isEmpty()) {
             return Optional.empty();
         }
-        return BaselineSelector.selectWithReport(
-                enumerated.records(), currentProfile, declarations).selected();
+        return select(enumerated, currentProfile, declarations).selected();
+    }
+
+    private BaselineSelector.SelectionReport select(EnumeratedBaselines candidates, CovariateProfile profile,
+            List<Covariate> declarations) {
+        if (serviceName != null) {
+            return new BaselineSelector.SelectionReport(candidates.records().stream().findFirst(), List.of());
+        }
+        return BaselineSelector.selectWithReport(candidates.records(), profile, declarations);
     }
 
     private EnumeratedBaselines enumerateCandidates(
-            String serviceContractId, String factorsFingerprint) {
+            String serviceContractId, String factorsFingerprint, CovariateProfile profile) {
         if (!Files.isDirectory(baselineDir)) {
+            return EnumeratedBaselines.empty();
+        }
+        if (profile.get(AssessmentBaseline.COVARIATE).isPresent()) {
+            if (serviceName == null) {
+                return EnumeratedBaselines.empty();
+            }
+            return assessmentCandidates(serviceContractId, profile);
+        }
+        if (serviceName != null) {
             return EnumeratedBaselines.empty();
         }
         String prefix = serviceContractId + ".";
@@ -367,10 +397,13 @@ public final class BaselineResolver {
                             p.getFileName().toString(), prefix, factorsSegment, yamlExt))
                     .forEach(p -> {
                         BaselineReader.LoadedBaseline loaded = loadUnchecked(p);
+                        if (loaded.record().covariateProfile().get(AssessmentBaseline.COVARIATE).isPresent()) {
+                            return;
+                        }
                         records.add(loaded.record());
                         warnings.put(loaded.record().filename(), loaded.integrityWarning());
                     });
-            return new EnumeratedBaselines(records, warnings);
+            return new EnumeratedBaselines(records, warnings, Map.of());
         } catch (IOException e) {
             throw new UncheckedIOException(
                     "Failed to enumerate baselines in " + baselineDir, e);
@@ -408,6 +441,25 @@ public final class BaselineResolver {
                 || name.charAt(afterSegment) == '-';
     }
 
+    private EnumeratedBaselines assessmentCandidates(String contract, CovariateProfile profile) {
+        List<BaselineRecord> records = new ArrayList<>();
+        Map<BaselineRecord, String> sources = new LinkedHashMap<>();
+        try (var paths = Files.walk(baselineDir)) {
+            for (Path path : paths.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml"))
+                    .sorted().toList()) {
+                reader.matchingAssessment(path, contract, serviceName, inputsIdentity, profile).ifPresent(record -> {
+                    records.add(record);
+                    sources.put(record, baselineDir.relativize(path).toString());
+                });
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot enumerate assessment baselines in " + baselineDir, e);
+        }
+        records.sort(java.util.Comparator.comparing(BaselineRecord::generatedAt).reversed());
+        return new EnumeratedBaselines(records, Map.of(), sources);
+    }
+
     private BaselineReader.LoadedBaseline loadUnchecked(Path file) {
         try {
             return reader.load(file);
@@ -428,14 +480,19 @@ public final class BaselineResolver {
      */
     private record EnumeratedBaselines(
             List<BaselineRecord> records,
-            Map<String, Optional<String>> integrityWarningsByFilename) {
+            Map<String, Optional<String>> integrityWarningsByFilename,
+            Map<BaselineRecord, String> sources) {
+
+        String sourceOf(BaselineRecord record) {
+            return sources.getOrDefault(record, record.filename());
+        }
 
         Optional<String> integrityWarningFor(String filename) {
             return integrityWarningsByFilename.getOrDefault(filename, Optional.empty());
         }
 
         static EnumeratedBaselines empty() {
-            return new EnumeratedBaselines(List.of(), Map.of());
+            return new EnumeratedBaselines(List.of(), Map.of(), Map.of());
         }
     }
 }

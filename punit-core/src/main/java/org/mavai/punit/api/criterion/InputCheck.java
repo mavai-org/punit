@@ -22,6 +22,9 @@ import org.mavai.punit.api.Contract;
  */
 public final class InputCheck<T> {
 
+    public record Observation(Outcome<?> outcome, org.mavai.punit.api.PostconditionResult.Evidence evidence) {}
+
+    private final BiFunction<Object, T, Observation> observe;
     private final Class<?> contract;   // null: made over untyped inputs
     private final BiFunction<Object, T, Outcome<?>> check;
     private final boolean statesReason;
@@ -34,6 +37,7 @@ public final class InputCheck<T> {
 
     private InputCheck(Class<?> contract, BiFunction<Object, T, Outcome<?>> check,
             boolean statesReason, Predicate<Object> applies) {
+        this.observe = null;
         this.applies = applies;
         this.contract = contract;
         this.check = check;
@@ -99,6 +103,23 @@ public final class InputCheck<T> {
     public static <T> InputCheck<T> satisfyingWhen(Predicate<Object> applies,
             BiFunction<Object, T, Outcome<?>> check) {
         return new InputCheck<>(null, Objects.requireNonNull(check), true, Objects.requireNonNull(applies));
+    }
+
+    private InputCheck(BiFunction<Object, T, Observation> observe) {
+        this.observe = Objects.requireNonNull(observe);
+        this.check = (input, value) -> observe.apply(input, value).outcome();
+        this.applies = input -> true;
+        this.statesReason = true;
+        this.contract = null;
+    }
+
+    /** Returns the selected value and check result from the same evaluation. */
+    public static <T> InputCheck<T> observing(BiFunction<Object, T, Observation> observe) {
+        return new InputCheck<>(observe);
+    }
+
+    Observation observe(Object input, T value) {
+        return observe == null ? new Observation(check(input, value), null) : observe.apply(input, value);
     }
 
     boolean appliesTo(Object input) {

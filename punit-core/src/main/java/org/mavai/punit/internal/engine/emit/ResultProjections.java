@@ -71,7 +71,7 @@ public final class ResultProjections {
         entry.put("executionTimeMs", trial.duration().toMillis());
 
         Outcome<?> result = trial.outcome().result();
-        switch (result) {
+        if (!(trial.input() instanceof org.mavai.punit.api.ServiceContract.AssessmentEntry)) switch (result) {
             case Outcome.Ok<?> ok -> entry.put("content", String.valueOf(ok.value()));
             case Outcome.Fail<?> fail -> entry.put("failureDetail",
                     fail.failure().id().name() + ": " + fail.failure().message());

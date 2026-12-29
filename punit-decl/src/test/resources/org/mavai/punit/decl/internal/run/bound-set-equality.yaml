@@ -1,0 +1,30 @@
+format: mavai-contract/1
+contract: bound-set-equality
+service: echo-input
+transforms: {doc: json}
+criteria:
+  - name: typed-members
+    postconditions:
+      - parses: doc
+      - {path: "$[*]", equals-set: {from-input: expected}}
+      - {path: "$[*]", equals-set: [1, 1]}
+      - {path: "$[*]", contains-set: {from-input: required}}
+inputs:
+  - input: '[1]'
+    values: {expected: [1, 1], required: [1, 1]}
+    expected: {in: doc, path: "$[*]", equals-set: [1, 1]}
+  - input: '[1, 1]'
+    values: {expected: [1], required: [1, 1]}
+    expected: {in: doc, path: "$[*]", equals-set: [1, 1]}
+  - input: '[1.0, 1, true, null, "1"]'
+    values: {expected: ["1", true, null, 1], required: [1]}
+  - input: '[true]'
+    values: {expected: [1], required: [true]}
+  - input: '[1]'
+    values: {expected: ["1"], required: [1]}
+  - input: '["null"]'
+    values: {expected: [null], required: ["null"]}
+  - input: '[1, 2]'
+    values: {expected: [1], required: [2]}
+  - input: '["hours"]'
+    values: {expected: [hours, tickets], required: [hours]}

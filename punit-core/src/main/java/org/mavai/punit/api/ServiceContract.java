@@ -84,6 +84,19 @@ public interface ServiceContract<FT, IT, OT> extends Contract<IT, OT> {
         return defaultIdFor(getClass());
     }
 
+    /** Identity components used to match a family-format baseline with bound checks. */
+    /** A source occurrence whose bounded label may be retained in the family records. */
+    interface AssessmentEntry {
+        String inputExcerpt();
+    }
+
+    record AssessmentCorpus(String service, String inputsIdentity) {}
+
+    default java.util.Optional<AssessmentCorpus> assessmentCorpus() {
+        return java.util.Optional.empty();
+    }
+
+
     /**
      * A human-readable description of the service contract. Empty by default.
      * Surfaced in reports and logs; has no semantic effect.

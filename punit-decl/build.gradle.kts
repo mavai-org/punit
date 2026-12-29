@@ -14,6 +14,7 @@ signing {
 
 dependencies {
     api(project(":punit-core"))
+    testImplementation(project(":punit-report"))
 
     // The declarative reader's own YAML parser: snakeyaml-engine implements
     // YAML 1.2 (Core Schema), which the format family pins for the yaml
@@ -106,6 +107,14 @@ val fetchPublishedFormats by tasks.registering {
             into(destDir)
         }
         logger.lifecycle("Using declarative-format corpus: $ref")
+    }
+}
+
+tasks.processTestResources {
+    dependsOn(fetchPublishedFormats)
+    from(publishedFormatsDir.map { it.dir("formats/corpus/valid") }) {
+        include("contract-bound-passages.yaml")
+        into("org/mavai/punit/decl/internal/run")
     }
 }
 

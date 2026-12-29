@@ -1,0 +1,80 @@
+schemaVersion: mavai-baseline-1
+serviceContractId: retrieved-passages
+serviceName: catalogue
+generatedAt: '2026-08-02T12:00:00Z'
+confidenceLevel: 0.95
+inputsIdentity: 241dbab0984408cfa5ea05afcb772f38039585930b9348932bf60fa1df61e18e
+covariateProfile:
+  mavai:assessment/1: 3c2507f8ec7348147d3340a726a7e79e949ca713921a8f8d2b6b620b3b0042df
+execution:
+  samplesPlanned: 2
+  samplesExecuted: 2
+  terminationReason: COMPLETED
+criteria:
+  expected-passages:
+    mode: inferential
+    procedure: COMPLIANCE
+    trials: 2
+    successes: 1
+    observedPassRate: 0.5
+    wilsonLowerBound: 0.12086631942227367
+    failureDistribution:
+    - condition: postconditions[1].equals-set
+      count: 1
+      inputIndex: 1
+    standings:
+      rows:
+      - inputIndex: 0
+        check: postconditions[0].parses
+        optional: false
+        passed: 1
+        failed: 0
+        skipped: 0
+        observedFraction: 1.0
+        form: parses
+        provenance: criterion
+      - inputIndex: 0
+        check: postconditions[1].equals-set
+        optional: false
+        passed: 1
+        failed: 0
+        skipped: 0
+        observedFraction: 1.0
+        form: equals-set
+        provenance: criterion
+        path: $[*]
+        expected: '["hours"]'
+        observed:
+        - excerpt: '["hours"]'
+          count: 1
+          held: true
+      - inputIndex: 1
+        check: postconditions[0].parses
+        optional: false
+        passed: 1
+        failed: 0
+        skipped: 0
+        observedFraction: 1.0
+        form: parses
+        provenance: criterion
+      - inputIndex: 1
+        check: postconditions[1].equals-set
+        optional: false
+        passed: 0
+        failed: 1
+        skipped: 0
+        observedFraction: 0.0
+        form: equals-set
+        provenance: criterion
+        path: $[*]
+        expected: '["tickets", "hours"]'
+        observed:
+        - excerpt: '["hours"]'
+          count: 1
+          held: false
+inputs:
+- inputIndex: 0
+  inputExcerpt: When does the gallery open?
+- inputIndex: 1
+  inputExcerpt: What are the gallery hours and when is entry free?
+contentFingerprint: sha256:80f677d910f729e1aa09d3dbd32cafa66e7e14873fe41d867b16363903dc49ed

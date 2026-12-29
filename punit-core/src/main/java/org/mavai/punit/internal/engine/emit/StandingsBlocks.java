@@ -42,8 +42,22 @@ public final class StandingsBlocks {
                 entry.put("passed", row.passed());
                 entry.put("failed", row.failed());
                 entry.put("skipped", row.skipped());
+                if (row.cannotJudge() > 0) entry.put("cannotJudge", row.cannotJudge());
+                if (row.undelivered() > 0) entry.put("judgeUndelivered", row.undelivered());
                 entry.put("observedFraction", Double.parseDouble(
                         String.format(Locale.ROOT, "%.6f", row.observedFraction())));
+                if (row.evidence() != null) {
+                    var evidence = row.evidence();
+                    entry.put("provenance", "criterion");
+                    entry.put("form", evidence.form());
+                    if (evidence.path() != null) entry.put("path", evidence.path());
+                    if (evidence.expected() != null) entry.put("expected", evidence.expected());
+                    if (!evidence.observed().isEmpty()) {
+                        entry.put("observed", evidence.observed().stream().map(value -> Map.of(
+                                "excerpt", value.excerpt(), "count", value.count(), "held", value.held())).toList());
+                    }
+                    if (evidence.elided() > 0) entry.put("elided", evidence.elided());
+                }
                 rows.add(entry);
             }
             block.put("rows", rows);

@@ -113,6 +113,8 @@ public final class ExploreOutputWriter {
         if (baseConfiguration) {
             root.put("baseConfiguration", Boolean.TRUE);
         }
+        var inputs = FailureDistributions.inputs(entry.summary().trials());
+        if (!inputs.isEmpty()) root.put("inputs", inputs);
         root.put("generatedAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
         root.put("factors", factorsBlock(factorBundle));
         root.put("execution", executionBlock(entry));
@@ -264,6 +266,9 @@ public final class ExploreOutputWriter {
                 : summary.criterionSampleCounts()) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("observedPassRate", counts.observedPassRate());
+            if (FailureDistributions.bound(summary.trials())) {
+                row.put("failureDistribution", FailureDistributions.fromBoundTrials(summary.trials(), counts.criterionId()));
+            }
             row.put("pass", counts.pass());
             row.put("fail", counts.fail());
             row.put("conditionFail", counts.conditionFail());

@@ -21,10 +21,20 @@ import org.mavai.punit.api.spec.BaselineStatistics;
  */
 public final class YamlBaselineProvider implements BaselineProvider {
 
+    @Override
+    public BaselineProvider forContract(org.mavai.punit.api.ServiceContract<?, ?, ?> contract) {
+        return contract.assessmentCorpus().<BaselineProvider>map(key -> new YamlBaselineProvider(
+                resolver.forAssessment(key.service(), key.inputsIdentity()))).orElse(this);
+    }
+
     private final BaselineResolver resolver;
 
     public YamlBaselineProvider(Path baselineDir) {
         this(new BaselineResolver(Objects.requireNonNull(baselineDir, "baselineDir")));
+    }
+
+    public YamlBaselineProvider(Path directory, String serviceName, String inputsIdentity) {
+        this(new BaselineResolver(directory, serviceName, inputsIdentity));
     }
 
     public YamlBaselineProvider(BaselineResolver resolver) {

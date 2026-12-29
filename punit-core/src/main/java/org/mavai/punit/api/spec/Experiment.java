@@ -296,6 +296,11 @@ public final class Experiment implements Spec {
     // ── Common typed-internal base ───────────────────────────────────
 
     private abstract static class Internal<FT, IT, OT> implements TypedSpec<FT, IT, OT> {
+        @Override
+        public boolean sizesFromAssessment() {
+            return false;
+        }
+
 
         final Sampling<FT, IT, OT> sampling;
         final String experimentId;

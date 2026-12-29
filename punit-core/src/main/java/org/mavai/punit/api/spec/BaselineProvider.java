@@ -42,6 +42,12 @@ import org.mavai.punit.api.covariate.CovariateProfile;
  */
 public interface BaselineProvider {
 
+    /** Restricts discovery to this declarative service and corpus, when supplied. */
+    default BaselineProvider forContract(org.mavai.punit.api.ServiceContract<?, ?, ?> contract) {
+        return this;
+    }
+
+
     /**
      * @param currentProfile the resolved covariate profile for the
      *                       current run; {@link CovariateProfile#empty()}

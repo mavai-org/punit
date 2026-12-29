@@ -1,0 +1,14 @@
+format: mavai-contract/1
+contract: empirical-assessment
+service: witness
+transforms: {document: json}
+criteria:
+  - name: matches
+    tolerate: 0.5
+    postconditions:
+      - parses: document
+      - path: $.id
+        equals: {from-input: target}
+inputs:
+  - input: sample
+    values: {target: expected}

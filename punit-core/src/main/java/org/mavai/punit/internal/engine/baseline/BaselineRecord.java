@@ -223,6 +223,9 @@ public record BaselineRecord(
      * continue to match.
      */
     public String filename() {
+        if (covariateProfile.get(AssessmentBaseline.COVARIATE).isPresent()) {
+            return AssessmentBaseline.filename(this);
+        }
         StringBuilder name = new StringBuilder()
                 .append(serviceContractId).append('.').append(methodName)
                 .append('-').append(factorsFingerprint);

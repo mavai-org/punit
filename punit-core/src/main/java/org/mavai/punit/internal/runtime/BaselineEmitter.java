@@ -39,6 +39,7 @@ import org.mavai.punit.api.spec.TypedSpec;
 import org.mavai.punit.api.criterion.CriterionPosture;
 import org.mavai.punit.api.spec.MeasuredBaseline;
 import org.mavai.punit.api.spec.NormativeJudgement;
+import org.mavai.punit.internal.engine.baseline.AssessmentBaseline;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
 import org.mavai.punit.internal.engine.baseline.BaselineWriter;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
@@ -96,7 +97,18 @@ public final class BaselineEmitter {
             try {
                 Files.createDirectories(baselineDir);
                 Path target = baselineDir.resolve(relativePath);
-                Files.writeString(target, content, StandardCharsets.UTF_8);
+                Path temporary = Files.createTempFile(baselineDir, ".measure-", ".tmp");
+                try {
+                    Files.writeString(temporary, content, StandardCharsets.UTF_8);
+                    try {
+                        Files.move(temporary, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                        Files.move(temporary, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } finally {
+                    Files.deleteIfExists(temporary);
+                }
                 // Honest output: a recording always names its persisted
                 // artefact — the run's product is the baseline, not a
                 // verdict, and the operator should not have to hunt for it.
@@ -150,14 +162,12 @@ public final class BaselineEmitter {
                             + "Check the spec's sample count and budget configuration.");
         }
         int expiresInDays = experiment.expiresInDays().orElse(0);
-        BaselineRecord record = experiment.dispatch(new Spec.Dispatcher<>() {
+        return experiment.dispatch(new Spec.Dispatcher<>() {
             @Override
             public <FT, IT, OT> BaselineRecord apply(TypedSpec<FT, IT, OT> typed) {
-                return composeRecord(typed, summary, experiment.experimentId(), expiresInDays);
+                return composeRecord(typed, summary, experiment.experimentId(), expiresInDays, sink);
             }
         });
-        sink.accept(record.filename(), new BaselineWriter().toYaml(record));
-        return record;
     }
 
     @SuppressWarnings("unchecked")
@@ -165,7 +175,7 @@ public final class BaselineEmitter {
             TypedSpec<FT, IT, OT> typed,
             SampleSummary<?> rawSummary,
             String experimentId,
-            int expiresInDays) {
+            int expiresInDays, BiConsumer<String, String> sink) {
         Iterator<Configuration<FT, IT, OT>> configs = typed.configurations();
         if (!configs.hasNext()) {
             throw new IllegalStateException(
@@ -176,7 +186,9 @@ public final class BaselineEmitter {
         ServiceContract<FT, IT, OT> serviceContract = typed.serviceContractFactory().apply(factors);
         String serviceContractId = serviceContract.id();
         String factorsFingerprint = FactorsFingerprint.of(FactorBundle.of(factors));
-        String inputsIdentity = InputSupplier.from(cfg::inputs).identity();
+        var corpus = serviceContract.assessmentCorpus();
+        String inputsIdentity = corpus.map(ServiceContract.AssessmentCorpus::inputsIdentity)
+                .orElseGet(() -> InputSupplier.from(cfg::inputs).identity());
 
         SampleSummary<OT> summary = (SampleSummary<OT>) rawSummary;
         int total = summary.total();
@@ -218,9 +230,9 @@ public final class BaselineEmitter {
                 ? LatencyIndicator.empty()
                 : new LatencyIndicator(passing, sortedPassingMs, summary.successes(), total);
 
-        return new BaselineRecord(
+        BaselineRecord record = new BaselineRecord(
                 serviceContractId,
-                experimentId,
+                corpus.map(ServiceContract.AssessmentCorpus::service).orElse(experimentId),
                 factorsFingerprint,
                 inputsIdentity,
                 total,
@@ -232,6 +244,11 @@ public final class BaselineEmitter {
                 judgeNormativeCriteria(serviceContract, summary),
                 Optional.of(PostconditionStandings.from(
                         summary, serviceContract.effectiveCriteria())));
+        String yaml = profile.get(AssessmentBaseline.COVARIATE).isPresent()
+                ? AssessmentBaseline.encode(record, cfg, summary, serviceContract.effectiveCriteria())
+                : new BaselineWriter().toYaml(record);
+        sink.accept(record.filename(), yaml);
+        return record;
     }
 
     /**

@@ -70,10 +70,22 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
      * check was applicable to but never judged — the criterion's chain
      * did not run (a transform failure, or no delivered value).
      */
+    public record Observed(String excerpt, int count, boolean held) {}
+    public record Evidence(String form, String path, String expected, List<Observed> observed, int elided) {
+        public Evidence {
+            observed = List.copyOf(observed);
+        }
+    }
+
     public record Row(
             int inputIndex, String check, boolean optional,
             int passed, int failed, int skipped,
-            int cannotJudge, int undelivered) {
+            int cannotJudge, int undelivered, Evidence evidence) {
+
+        public Row(int inputIndex, String check, boolean optional, int passed, int failed,
+                int skipped, int cannotJudge, int undelivered) {
+            this(inputIndex, check, optional, passed, failed, skipped, cannotJudge, undelivered, null);
+        }
 
         /** The row of a check that is not judged. */
         public Row(int inputIndex, String check, boolean optional,
@@ -130,6 +142,12 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
                     MutableTally tally = rows.computeIfAbsent(
                             new RowKey(trial.inputIndex(), check.description()),
                             key -> new MutableTally(!check.required()));
+                    if (check instanceof PostconditionResult.Checked checked && checked.evidence() != null) {
+                        tally.observe(checked.evidence(), checked.passed());
+                    } else if (trial.input() instanceof org.mavai.punit.api.ServiceContract.AssessmentEntry
+                            && check instanceof PostconditionResult.Judged) {
+                        tally.observe(new PostconditionResult.Evidence("judge", null, null, null), false);
+                    }
                     switch (check.status()) {
                         case PASSED -> tally.passed++;
                         case FAILED -> tally.failed++;
@@ -176,7 +194,7 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
             tallies.get(criterion.id()).forEach((key, tally) -> rows.add(new Row(
                     key.inputIndex(), key.check(), tally.optional,
                     tally.passed, tally.failed, tally.skipped,
-                    tally.cannotJudge, tally.undelivered)));
+                    tally.cannotJudge, tally.undelivered, tally.evidence())));
             rows.sort(Comparator
                     .comparingInt(Row::inputIndex)
                     .thenComparing(Row::check));
@@ -217,6 +235,35 @@ public record PostconditionStandings(List<CriterionStandings> criteria) {
         int skipped;
         int cannotJudge;
         int undelivered;
+
+        private record Example(String excerpt, boolean held) {}
+        private PostconditionResult.Evidence metadata;
+        private final Map<Example, Integer> examples = new LinkedHashMap<>();
+        private int elided;
+
+        void observe(PostconditionResult.Evidence evidence, boolean held) {
+            metadata = evidence;
+            if (evidence.observed() == null) return;
+            Example sample = new Example(evidence.observed(), held);
+            if (!examples.containsKey(sample) && examples.size() == 4) {
+                Example displaced = held ? null : examples.keySet().stream()
+                        .filter(Example::held).reduce((first, last) -> last).orElse(null);
+                if (displaced == null) {
+                    elided++;
+                    return;
+                }
+                elided += examples.remove(displaced);
+            }
+            examples.merge(sample, 1, Integer::sum);
+        }
+
+        Evidence evidence() {
+            if (metadata == null) return null;
+            List<Observed> values = examples.entrySet().stream()
+                    .map(entry -> new Observed(entry.getKey().excerpt(), entry.getValue(), entry.getKey().held()))
+                    .sorted(Comparator.comparing(Observed::held)).toList();
+            return new Evidence(metadata.form(), metadata.path(), metadata.expected(), values, elided);
+        }
 
         MutableTally(boolean optional) {
             this.optional = optional;
