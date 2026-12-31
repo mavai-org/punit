@@ -1,0 +1,124 @@
+{
+  "request": {
+    "model": "router-a-v1",
+    "state": "I was charged twice for one invoice.",
+    "questions": {
+      "route": {
+        "type": "choice",
+        "instructions": "Choose the team responsible for resolving the ticket.",
+        "criteria": {
+          "billing": "Payments, charges and invoices.",
+          "technical": "Product defects and failed operations.",
+          "account": "Sign-in, credentials and account access."
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "near-tie",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.450000000000000000001,\"technical\":0.45,\"account\":0.099999999999999999999}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"selected\", \"label\": \"billing\", \"probabilities\": {\"billing\":0.450000000000000000001,\"technical\":0.45,\"account\":0.099999999999999999999}}}}"
+    },
+    {
+      "id": "tie-provider-first",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.45,\"technical\":0.45,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"tie\", \"label\": null, \"probabilities\": {\"billing\":0.45,\"technical\":0.45,\"account\":0.1}}}}"
+    },
+    {
+      "id": "tie-provider-second",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.45,\"technical\":0.45,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"tie\", \"label\": null, \"probabilities\": {\"billing\":0.45,\"technical\":0.45,\"account\":0.1}}}}"
+    },
+    {
+      "id": "inconsistent-tie-winner",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"account\", \"confidence\": 0, \"probabilities\": {\"billing\":0.45,\"technical\":0.45,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "winner"
+    },
+    {
+      "id": "inconsistent-unique-winner",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "winner"
+    },
+    {
+      "id": "lower-bound",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.099999}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"selected\", \"label\": \"billing\", \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.099999}}}}"
+    },
+    {
+      "id": "upper-bound",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.100001}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"selected\", \"label\": \"billing\", \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.100001}}}}"
+    },
+    {
+      "id": "below-bound",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.09999899999999999999999999999}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "total"
+    },
+    {
+      "id": "above-bound",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.10000100000000000000000000001}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "total"
+    },
+    {
+      "id": "negative",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":-0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "probability"
+    },
+    {
+      "id": "nonfinite",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":NaN}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "nonfinite"
+    },
+    {
+      "id": "infinite",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":Infinity}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "nonfinite"
+    },
+    {
+      "id": "boolean",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":true}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "probability"
+    },
+    {
+      "id": "duplicate-label",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.1,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "duplicate-key"
+    },
+    {
+      "id": "extra-label",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.1,\"other\":0}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "labels"
+    },
+    {
+      "id": "missing-label",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.8,\"technical\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "labels"
+    },
+    {
+      "id": "missing-answer",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"other\": {\"type\": \"choice\", \"choice\": \"technical\", \"confidence\": 0, \"probabilities\": {\"billing\":0.8,\"technical\":0.1,\"account\":0.1}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "answers"
+    },
+    {
+      "id": "explicit-abstention",
+      "event": "explicit-abstention",
+      "canonicalJson": "{\"answers\": {\"route\": {\"status\": \"abstained\", \"label\": null, \"probabilities\": null}}}"
+    },
+    {
+      "id": "malformed-json",
+      "responseJson": "{\"answers\":",
+      "error": "malformed-json"
+    },
+    {
+      "id": "unresolved-response-model",
+      "responseJson": "{\"model\": null, \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.450000000000000000001,\"technical\":0.45,\"account\":0.099999999999999999999}}}, \"usage\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "envelope"
+    },
+    {
+      "id": "missing-usage",
+      "responseJson": "{\"model\": \"router-a-v1\", \"answers\": {\"route\": {\"type\": \"choice\", \"choice\": \"billing\", \"confidence\": 1, \"probabilities\": {\"billing\":0.450000000000000000001,\"technical\":0.45,\"account\":0.099999999999999999999}}}, \"other\": {\"input_tokens\": 50, \"output_tokens\": 4}}",
+      "error": "usage"
+    }
+  ]
+}

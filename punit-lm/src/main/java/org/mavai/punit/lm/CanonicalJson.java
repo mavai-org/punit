@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
@@ -33,10 +35,21 @@ final class CanonicalJson {
      * canonical text.
      */
     static String fingerprint(Map<String, ?> content) {
+        return digest(text(content)).substring(0, FINGERPRINT_LENGTH);
+    }
+
+    /** System One signs compact JSON ordered by Unicode scalar values. */
+    static String questionFingerprint(Map<?, ?> questions) {
+        var out = new StringBuilder();
+        write(questions, out, (a, b) -> Arrays.compare(a.codePoints().toArray(), b.codePoints().toArray()));
+        return digest(out.toString());
+    }
+
+    private static String digest(String canonical) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(text(content).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest).substring(0, FINGERPRINT_LENGTH);
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException absent) {
             throw new IllegalStateException("SHA-256 is unavailable", absent);
         }
@@ -45,11 +58,11 @@ final class CanonicalJson {
     /** The canonical text of a value made of maps, collections, strings, numbers and booleans. */
     static String text(Object value) {
         StringBuilder out = new StringBuilder();
-        write(value, out);
+        write(value, out, Comparator.naturalOrder());
         return out.toString();
     }
 
-    private static void write(Object value, StringBuilder out) {
+    private static void write(Object value, StringBuilder out, Comparator<String> order) {
         switch (value) {
             case Boolean flag -> out.append(flag.booleanValue());
             case Integer whole -> out.append(whole.intValue());
@@ -61,13 +74,13 @@ final class CanonicalJson {
                 String separator = "";
                 for (Object item : items) {
                     out.append(separator);
-                    write(item, out);
+                    write(item, out, order);
                     separator = ",";
                 }
                 out.append(']');
             }
             case Map<?, ?> members -> {
-                Map<String, Object> sorted = new TreeMap<>();
+                Map<String, Object> sorted = new TreeMap<>(order);
                 members.forEach((key, member) -> sorted.put((String) key, member));
                 out.append('{');
                 String separator = "";
@@ -75,7 +88,7 @@ final class CanonicalJson {
                     out.append(separator);
                     quote(member.getKey(), out);
                     out.append(':');
-                    write(member.getValue(), out);
+                    write(member.getValue(), out, order);
                     separator = ",";
                 }
                 out.append('}');

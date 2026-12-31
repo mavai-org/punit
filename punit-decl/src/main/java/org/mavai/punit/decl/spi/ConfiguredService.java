@@ -20,10 +20,17 @@ public interface ConfiguredService {
      */
     Outcome<String> invoke(Object input);
 
-    /**
-     * The resolved configuration as covariate values — every parameter
-     * as actually used, joining run and baseline provenance.
-     */
+    /** Subscribe this configured run to model delivery observations before sampling. */
+    default void observeExchanges(java.util.function.Consumer<org.mavai.punit.api.spec.ModelExchange> exchanges) {
+        throw new UnsupportedOperationException("this service does not expose model exchanges");
+    }
+
+    /** Effective sample pacing of this resolved configuration. */
+    default org.mavai.punit.api.Pacing pacing() {
+        return org.mavai.punit.api.Pacing.unlimited();
+    }
+
+    /** The resolved configuration as covariate values for baseline provenance. */
     default Map<String, String> configurationCovariates() {
         return Map.of();
     }

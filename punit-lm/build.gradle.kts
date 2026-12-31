@@ -227,3 +227,11 @@ mavenPublishing {
         }
     }
 }
+
+// Run the worked offline consumer with --args 'services.yaml output-dir'
+// or --args 'lookup baseline.yaml ...' to exercise ordinary baseline selection.
+tasks.register<JavaExec>("shoppingDecision") {
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.mavai.punit.lm.shopping.ShoppingMeasurement")
+}

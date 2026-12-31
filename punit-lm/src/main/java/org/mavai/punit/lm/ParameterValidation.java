@@ -200,7 +200,7 @@ final class ParameterValidation {
      * default. Zero has no meaning here: an unbounded wait is what this
      * key exists to abolish, so the format gives it no spelling.
      */
-    private static int deadlineMs(String serviceName, Map<String, Object> configuration) {
+    static int deadlineMs(String serviceName, Map<String, Object> configuration) {
         Object value = configuration.get("deadline-ms");
         if (value == null) {
             return LanguageModelParameters.DEFAULT_DEADLINE_MS;
@@ -222,7 +222,7 @@ final class ParameterValidation {
      * {@code attempts} counts the requests in all, the first included,
      * so {@code attempts: 1} is a declared policy of one request.
      */
-    private static LanguageModelParameters.Retry retry(
+    static LanguageModelParameters.Retry retry(
             String serviceName, Map<String, Object> configuration) {
         Object value = configuration.get("retry");
         if (value == null) {

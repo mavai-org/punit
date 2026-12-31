@@ -1,2 +1,3 @@
 org.mavai.punit.lm.LanguageModelServiceType
 org.mavai.punit.lm.LanguageModelJudgeServiceType
+org.mavai.punit.lm.DecisionModelServiceType
