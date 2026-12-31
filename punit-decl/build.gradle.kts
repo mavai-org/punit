@@ -128,6 +128,11 @@ tasks.test {
     // endpoint-less-provider veto is an environment fail-fast, not a
     // format refusal, so the harness provisions a placeholder endpoint
     // exactly as it provisions the registrations; nothing connects.
+    // The decision corpus loads both deployment profiles without invoking them.
+    environment("MAVAI_SYSTEM_ONE_PROFILES", """
+        {"fixture-a":{"deployment":"local-a","url":"http://127.0.0.1:1/v1/systemone"},
+         "fixture-b":{"deployment":"local-b","url":"http://127.0.0.1:1/v1/systemone"}}
+    """.trimIndent())
     environment("MAVAI_LLM_ENDPOINT", "https://conformance.invalid/v1")
     environment("MAVAI_LLM_MODEL", "conformance-model")
     environment("MAVAI_LLM_API_KEY", "conformance-placeholder")
