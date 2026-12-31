@@ -12,8 +12,8 @@ signing {
 dependencies {
     api(project(":punit-core"))
 
-    testImplementation("org.xmlunit:xmlunit-core:2.14.0")
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    testImplementation("org.xmlunit:xmlunit-core:2.14.1")
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 }
 
 // --- published verdict interchange schemas ---------------------------------------
