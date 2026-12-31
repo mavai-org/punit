@@ -205,6 +205,7 @@ class FormatConformanceTest {
                     "`max-iterations:` must be a positive integer"),
             Map.entry("optimization-id-shape", "letters, digits, dots"),
             Map.entry("type-unresolved", "unknown `type:"),
+            Map.entry("decision-configuration", "decision-model:"),
             Map.entry("exploration-duplicate-point", "distinct covariate point"),
             Map.entry("optimization-duplicate-id", "is already used"),
             Map.entry("optimization-id-required-when-multiple", "`id:` is required when"),
