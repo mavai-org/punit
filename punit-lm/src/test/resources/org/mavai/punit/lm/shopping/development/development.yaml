@@ -1,0 +1,29 @@
+format: mavai-contract/1
+contract: shopping-intent
+service: shopping-router
+transforms:
+  decision: json
+criteria:
+  - name: routes-correctly
+    postconditions:
+      - {in: decision, path: '$.answers.intent.status', equals: selected}
+      - {in: decision, path: '$.answers.intent.label', equals: {from-input: expected-intent}}
+inputs:
+  - input: Add the chickpeas from that recipe to my basket.
+    values: {expected-intent: shopping}
+  - input: What can I cook with the chickpeas in my basket?
+    values: {expected-intent: request-recipe}
+  - input: Do I still have gold membership?
+    values: {expected-intent: show-account-status}
+  - input: Nimm bitte die Hafermilch aus meinem Warenkorb.
+    values: {expected-intent: shopping}
+  - input: Wie mache ich aus den Äpfeln in meinem Warenkorb ein Dessert?
+    values: {expected-intent: request-recipe}
+  - input: Wie viele Treuepunkte habe ich noch?
+    values: {expected-intent: show-account-status}
+  - input: Retire un des deux citrons de mon panier.
+    values: {expected-intent: shopping}
+  - input: Tu me proposes une recette avec ces citrons ?
+    values: {expected-intent: request-recipe}
+  - input: Mon abonnement est-il toujours actif ?
+    values: {expected-intent: show-account-status}

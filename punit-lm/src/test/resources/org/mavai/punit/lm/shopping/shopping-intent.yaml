@@ -1,0 +1,34 @@
+contract: shopping-intent
+criteria:
+- name: routes-correctly
+  postconditions:
+  - equals: selected
+    in: decision
+    path: $.answers.intent.status
+  - equals:
+      from-input: expected-intent
+    in: decision
+    path: $.answers.intent.label
+format: mavai-contract/1
+inputs:
+- input: Double the rice on my list.
+  values:
+    expected-intent: shopping
+- input: Reicht mein Punktestand für eine Prämie?
+  values:
+    expected-intent: show-account-status
+- input: Comment préparer les poireaux ?
+  values:
+    expected-intent: request-recipe
+- input: What can I make using leftover rice?
+  values:
+    expected-intent: request-recipe
+- input: Streich bitte den Reis.
+  values:
+    expected-intent: shopping
+- input: Où en est mon adhésion ?
+  values:
+    expected-intent: show-account-status
+service: shopping-router
+transforms:
+  decision: json

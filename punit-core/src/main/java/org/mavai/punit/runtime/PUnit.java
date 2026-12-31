@@ -217,6 +217,11 @@ public final class PUnit {
          */
         void measure();
 
+        /** Persist a measurement and return the actual per-trial observations. */
+        default org.mavai.punit.api.spec.SampleSummary<?> measureSamples(java.util.function.Consumer<org.mavai.punit.api.spec.ModelExchange> exchanges) {
+            throw new UnsupportedOperationException("trial capture requires a declarative measure implementation");
+        }
+
         /**
          * The measure experiment with the developer's opt-in assertion:
          * identical recording and persistence-before-assertion, then
@@ -924,7 +929,14 @@ public final class PUnit {
             // is configured (system property or project convention). The
             // emission is silent when no directory resolves — the run itself
             // succeeded; the artefact just has nowhere to land.
-            driveAndEmit(build());
+            runSamples();
+        }
+
+        /** Persist the baseline and return the observations that produced it. */
+        public org.mavai.punit.api.spec.SampleSummary<?> runSamples() {
+            Experiment experiment = build();
+            driveAndEmit(experiment);
+            return experiment.lastSummary().orElseThrow();
         }
 
         /**

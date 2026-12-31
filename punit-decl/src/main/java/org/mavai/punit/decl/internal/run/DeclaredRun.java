@@ -142,10 +142,16 @@ public final class DeclaredRun implements Declared {
 
     @Override
     public void measure() {
-        Instantiated instantiated = instantiate(false);
+        measureSamples(null);
+    }
+
+    @Override
+    public org.mavai.punit.api.spec.SampleSummary<?> measureSamples(
+            java.util.function.Consumer<org.mavai.punit.api.spec.ModelExchange> exchanges) {
+        Instantiated instantiated = instantiate(false, exchanges);
         Sizing.Sized sized = measureBudget(instantiated.declaration());
         runPlan(instantiated.declaration(), sized);
-        PUnit.measuring(instantiated.sampling(sized.samples())).run();
+        return PUnit.measuring(instantiated.sampling(sized.samples())).runSamples();
     }
 
     @Override
@@ -428,10 +434,16 @@ public final class DeclaredRun implements Declared {
         inputs.forEach(input -> point.admit(InputOccurrence.serviceValue(input)));
         Map<String, String> covariates =
                 new LinkedHashMap<>(point.configurationCovariates());
-        if (declaration.hasBoundOperands()) covariates.remove("serviceType");
+        if (declaration.hasBoundOperands() && !"decision-model".equals(covariates.get("serviceType"))) {
+            covariates.remove("serviceType");
+        }
         covariates.putAll(covariateFeed);
         AssessmentIdentity.add(declaration, covariates);
         return new ServiceContract<>() {
+            @Override
+            public org.mavai.punit.api.Pacing pacing() {
+                return point == null ? org.mavai.punit.api.Pacing.unlimited() : point.pacing();
+            }
             @Override
             public Criteria<String> criteria() {
                 return criteria;
@@ -539,6 +551,11 @@ public final class DeclaredRun implements Declared {
     }
 
     private Instantiated instantiate(boolean testPosture) {
+        return instantiate(testPosture, null);
+    }
+
+    private Instantiated instantiate(boolean testPosture,
+            java.util.function.Consumer<org.mavai.punit.api.spec.ModelExchange> exchanges) {
         ContractLocator.Located located = ContractLocator.locate(caller, methodName, explicitName);
         ContractDeclaration declaration = located.declaration();
         if (declaration.latency() != null && !declaration.latency().empirical().isEmpty()) {
@@ -555,6 +572,10 @@ public final class DeclaredRun implements Declared {
         services.requireExchangesFit(declaration.service(), declaration.inputs());
         final ConfiguredService defined =
                 services.lookup(declaration.service());
+        if (exchanges != null) {
+            if (defined == null) throw new ContractConfigurationException("model capture requires a declared service");
+            defined.observeExchanges(exchanges);
+        }
         final BindingsRegistry.Invoker invoker;
         Map<String, String> configurationCovariates;
         if (defined != null) {
@@ -587,7 +608,9 @@ public final class DeclaredRun implements Declared {
             }
         }
         Map<String, String> covariates = new LinkedHashMap<>(configurationCovariates);
-        if (declaration.hasBoundOperands()) covariates.remove("serviceType");
+        if (declaration.hasBoundOperands() && !"decision-model".equals(covariates.get("serviceType"))) {
+            covariates.remove("serviceType");
+        }
         covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);
@@ -599,6 +622,10 @@ public final class DeclaredRun implements Declared {
         covariates.putAll(judges.covariates());
         AssessmentIdentity.add(declaration, covariates);
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
+            @Override
+            public org.mavai.punit.api.Pacing pacing() {
+                return defined == null ? org.mavai.punit.api.Pacing.unlimited() : defined.pacing();
+            }
             @Override
             public Criteria<String> criteria() {
                 return criteria;
