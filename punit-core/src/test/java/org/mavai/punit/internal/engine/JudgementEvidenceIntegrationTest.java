@@ -347,13 +347,119 @@ class JudgementEvidenceIntegrationTest {
             }
         };
         var events = new ArrayList<Event>();
-        var capture = new JudgementEvidence(Policy.metadataOnly(), events::add);
+        var ends = new ArrayList<Summary>();
+        var capture = new JudgementEvidence(Policy.metadataOnly(), new Sink() {
+            @Override public void onEvent(Event event) { events.add(event); }
+            @Override public void onEnd(Summary summary) { ends.add(summary); }
+        });
         assertThatThrownBy(() -> capture.run(() -> new Engine(executor).run(test(judge, 3))))
                 .isInstanceOf(java.util.concurrent.CancellationException.class);
         assertThat(capture.result().complete()).isTrue();
         assertThat(capture.result().summary().unstartedTrials()).isEqualTo(2);
         assertThat(capture.result().summary().stop()).isEqualTo(Stop.ABORTED);
         assertThat(events).extracting(Event::state).containsExactly(REQUESTED, CANCELLED);
+        assertThat(ends).containsExactly(capture.result().summary());
+        assertThat(ends.getFirst().requests()).isOne();
+        assertThat(ends.getFirst().terminalSites()).isOne();
+    }
+
+    @Test
+    void cancellationStormDrainsConcurrentWorkersBeforeEnd() {
+        int count = 32;
+        var arrived = new CountDownLatch(count);
+        var release = new CountDownLatch(1);
+        var judge = new Script(i -> {
+            arrived.countDown();
+            try {
+                release.await();
+                throw new AssertionError("worker was not cancelled");
+            } catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(cancelled);
+            }
+        });
+        var workers = new ArrayList<Thread>();
+        var executor = new SampleExecutor() {
+            @Override public <F, I, O> void runSamples(ServiceContract<F, I, O> contract,
+                    List<I> inputs, int samples, int cycleStart, SampleObserver<O> observer,
+                    BooleanSupplier stopped) {
+                for (int i = 0; i < count; i++) {
+                    int index = i;
+                    workers.add(Thread.startVirtualThread(() -> {
+                        try {
+                            observer.apply(index, contract, inputs.getFirst(), TokenTracker.create());
+                        } catch (JudgeDefectException interrupted) {
+                            // Worker cancellation is propagated by the coordinator below.
+                        }
+                    }));
+                }
+                await(arrived);
+                workers.forEach(Thread::interrupt);
+                throw new java.util.concurrent.CancellationException("workers cancelled");
+            }
+        };
+        var events = new ArrayList<Event>();
+        var ends = new ArrayList<Summary>();
+        var capture = new JudgementEvidence(Policy.metadataOnly(), new Sink() {
+            @Override public void onEvent(Event event) { events.add(event); }
+            @Override public void onEnd(Summary summary) {
+                assertThat(events).hasSize(2 * count);
+                ends.add(summary);
+            }
+        });
+        try {
+            assertThatThrownBy(() -> capture.run(() -> new Engine(executor).run(test(judge, count + 1))))
+                    .isInstanceOf(java.util.concurrent.CancellationException.class);
+            assertThat(capture.result().complete()).isTrue();
+            assertThat(ends).containsExactly(capture.result().summary());
+            assertThat(ends.getFirst().terminalSites()).isEqualTo(count);
+            assertThat(ends.getFirst().unstartedTrials()).isOne();
+            var sites = events.stream().collect(java.util.stream.Collectors.groupingBy(Event::site));
+            assertThat(sites).hasSize(count);
+            sites.values().forEach(pair -> assertThat(pair).extracting(Event::state)
+                    .containsExactly(REQUESTED, CANCELLED));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void unfinishedTrialCannotCertifyAnExportEvenAfterTheExecutorReturns() throws Exception {
+        var requested = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var cancelled = new java.util.concurrent.CancellationException("cancelled");
+        var judge = new Script(i -> {
+            await(release);
+            return JudgeAnswer.of(Judgement.pass());
+        });
+        var workers = new ArrayList<Thread>();
+        var executor = new SampleExecutor() {
+            @Override public <F, I, O> void runSamples(ServiceContract<F, I, O> contract,
+                    List<I> inputs, int samples, int cycleStart, SampleObserver<O> observer,
+                    BooleanSupplier stopped) {
+                workers.add(Thread.startVirtualThread(() ->
+                        observer.apply(0, contract, inputs.getFirst(), TokenTracker.create())));
+                await(requested);
+                throw cancelled;
+            }
+        };
+        var ends = new AtomicInteger();
+        var capture = new JudgementEvidence(Policy.metadataOnly(), new Sink() {
+            @Override public void onEvent(Event event) { requested.countDown(); }
+            @Override public void onEnd(Summary summary) { ends.incrementAndGet(); }
+        }, 4, Duration.ofMillis(100));
+        try {
+            assertThatThrownBy(() -> capture.run(() -> new Engine(executor).run(test(judge, 3))))
+                    .isSameAs(cancelled);
+            assertThat(capture.result().status()).isEqualTo(Status.TIMED_OUT);
+            assertThat(capture.result().summary().startedTrials()).isOne();
+            assertThat(capture.result().summary().unstartedTrials()).isEqualTo(2);
+        } finally {
+            release.countDown();
+            for (Thread worker : workers) worker.join(5000);
+        }
+        assertThat(ends).hasValue(0);
+        assertThat(capture.result().complete()).isFalse();
     }
 
     @Test

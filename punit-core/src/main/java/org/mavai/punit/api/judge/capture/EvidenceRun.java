@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -33,7 +34,12 @@ public final class EvidenceRun {
     private final long timeoutMillis;
     private final AtomicReference<Status> status = new AtomicReference<>(Status.NOT_STARTED);
     private final AtomicInteger highWater = new AtomicInteger();
-    private final AtomicLong started = new AtomicLong();
+    private final CountDownLatch drained = new CountDownLatch(1);
+    private boolean closing;
+    private int openTrials;
+    private long started;
+    private long delivered; // single sink worker only
+    private final AtomicLong sites = new AtomicLong();
     private final AtomicLong requests = new AtomicLong();
     private final AtomicLong terminals = new AtomicLong();
     private int configurations;
@@ -117,11 +123,14 @@ public final class EvidenceRun {
             public <F, I> ServiceContractOutcome<I, O> apply(int index, ServiceContract<F, I, O> contract,
                                                               I input, TokenTracker tracker) {
                 dispatched.incrementAndGet();
-                started.incrementAndGet();
-                if (!active()) return contract.apply(input, tracker);
-                int inputIndex = (cycleStart + index) % inputs;
-                return EvidenceTrial.apply(EvidenceRun.this, id, configuration, index,
-                        inputIndex, contract, input, tracker, criterionId);
+                if (!beginTrial()) return contract.apply(input, tracker);
+                try {
+                    int inputIndex = (cycleStart + index) % inputs;
+                    return EvidenceTrial.apply(EvidenceRun.this, id, configuration, index,
+                            inputIndex, contract, input, tracker, criterionId);
+                } finally {
+                    endTrial();
+                }
             }
 
             private void checkDispatch() {
@@ -143,12 +152,44 @@ public final class EvidenceRun {
         };
     }
 
+    // Cancelling a Future can release its caller before the worker leaves
+    // EvidenceTrial.apply. Count the scope through its terminal event enqueue.
+    private synchronized boolean beginTrial() {
+        if (closing) return false;
+        started++;
+        if (!active()) return false;
+        openTrials++;
+        return true;
+    }
+
+    private synchronized void endTrial() {
+        if (--openTrials == 0 && closing) drained.countDown();
+    }
+
+    private void awaitTrials() {
+        synchronized (this) {
+            closing = true;
+            if (openTrials == 0 || !active()) return;
+        }
+        try {
+            if (!drained.await(timeoutMillis, TimeUnit.MILLISECONDS)) fail(Status.TIMED_OUT);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            fail(Status.INTERRUPTED);
+        }
+    }
+
+    void expectSites(int count) {
+        sites.addAndGet(count);
+    }
+
     boolean active() {
         return status.get() == Status.RUNNING;
     }
 
     void fail(Status failure) {
         if (status.compareAndSet(Status.RUNNING, failure)) {
+            drained.countDown();
             queue.clear();
             if (worker != null && worker != Thread.currentThread()) worker.interrupt();
         }
@@ -157,7 +198,10 @@ public final class EvidenceRun {
     void emit(Event event) {
         if (event.state() == State.REQUESTED) requests.incrementAndGet();
         else terminals.incrementAndGet();
-        offer(() -> sink.onEvent(event));
+        offer(() -> {
+            sink.onEvent(event);
+            delivered++;
+        });
     }
 
     @FunctionalInterface
@@ -197,9 +241,20 @@ public final class EvidenceRun {
     }
 
     private void finish() {
-        summary = new Summary(id, stop, configurations, planned, started.get(), requests.get(), terminals.get());
+        awaitTrials();
+        summary = new Summary(id, stop, configurations, planned, started, requests.get(), terminals.get());
         if (!active()) return;
+        // Each declared site must have exactly one terminal, including sites
+        // where no request was made. The queue is FIFO and producers are done.
+        if (summary.terminalSites() != sites.get() || summary.requests() > summary.terminalSites()) {
+            fail(Status.INCOMPLETE_COVERAGE);
+            return;
+        }
         offer(() -> {
+            if (delivered != summary.requests() + summary.terminalSites()) {
+                fail(Status.INCOMPLETE_COVERAGE);
+                return;
+            }
             sink.onEnd(summary);
             status.compareAndSet(Status.RUNNING, Status.COMPLETE);
         });

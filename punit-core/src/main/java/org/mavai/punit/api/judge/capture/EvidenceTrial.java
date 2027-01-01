@@ -83,6 +83,7 @@ public final class EvidenceTrial {
             run.fail(Status.INCOMPLETE_COVERAGE);
             return contract.apply(input, tracker);
         }
+        run.expectSites(trial.checks.size());
         EvidenceTrial previous = CURRENT.get();
         CURRENT.set(trial);
         State remainder = State.STOPPED;

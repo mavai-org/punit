@@ -1215,7 +1215,11 @@ their own disclosure behaviour.
 
 A single worker calls the sink in order, starting with `onStart` and
 ending with `onEnd` on a successful export. The default queue holds 256
-callbacks and waits up to five seconds for space or for the final drain.
+callbacks and waits up to five seconds for each blocked enqueue, for started
+workers to finish, and for the final drain. Cancellation can return before
+a worker exits its judge. PUnit waits for its terminal event before
+`onEnd`. A worker that fails to drain in time produces a `TIMED_OUT`
+capture without a successful end marker.
 Slow consumers can affect wall-clock budgets. A timeout or a failed
 projection, callback or finalisation leaves the export incomplete.
 A test stopped by a judge defect can still have complete evidence of
