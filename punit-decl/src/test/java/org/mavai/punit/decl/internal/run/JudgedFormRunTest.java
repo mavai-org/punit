@@ -172,20 +172,52 @@ class JudgedFormRunTest {
             if (target != null) Files.copy(source, Path.of(target, name), StandardCopyOption.REPLACE_EXISTING);
         }
 
+        private static Path pairServices(Path directory) throws java.io.IOException {
+            var services = directory.resolve("services.yaml");
+            Files.writeString(services, """
+                    format: mavai-services/1
+                    services:
+                      echo-service: {type: echo-model, configuration: {prefix: "echo:"}}
+                      mentions-aspirin: {type: scripted-judge, configuration: {pass-when: aspirin}}
+                      approves: {type: scripted-judge, configuration: {pass-when: approved}}
+                      confirms: {type: scripted-judge, configuration: {pass-when: approved}}
+                    """);
+            return services;
+        }
+
+        @Test
+        void nativeRustPairUsesOnlyTheMatchingTenSamples(@org.junit.jupiter.api.io.TempDir Path directory)
+                throws java.io.IOException {
+            Path services = pairServices(directory);
+            String old = System.setProperty("punit.baseline.dir", directory.toString());
+            try {
+                for (String name : List.of("reference", "swapped")) {
+                    try (var in = getClass().getResourceAsStream("/baselines/feotest/" + name + ".yaml")) {
+                        Files.copy(java.util.Objects.requireNonNull(in), directory.resolve(name + ".yaml"));
+                    }
+                }
+                for (var run : List.of(PUnit.declared("judged-pair"),
+                        org.mavai.punit.decl.internal.run.changed.ChangedAssessment.swappedJudges())) {
+                    int before = asked().size();
+                    assertThatThrownBy(() -> run.services(services).samples(11).assertPasses())
+                            .hasMessageContaining("TEST_LARGER_THAN_BASELINE");
+                    assertThat(asked()).hasSize(before);
+                }
+                PUnit.declared("judged-pair").services(services).samples(10).assertPasses();
+                org.mavai.punit.decl.internal.run.changed.ChangedAssessment.swappedJudges()
+                        .services(services).samples(10).assertPasses();
+            } finally {
+                if (old == null) System.clearProperty("punit.baseline.dir");
+                else System.setProperty("punit.baseline.dir", old);
+            }
+        }
+
         @Test
         void swappedJudgesCannotReuseTheBaseline(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
                 throws java.io.IOException {
             String old = System.setProperty("punit.baseline.dir", directory.toString());
             try {
-                var services = directory.resolve("services.yaml");
-                java.nio.file.Files.writeString(services, """
-                        format: mavai-services/1
-                        services:
-                          echo-service: {type: echo-model, configuration: {prefix: "echo:"}}
-                          mentions-aspirin: {type: scripted-judge, configuration: {pass-when: aspirin}}
-                          approves: {type: scripted-judge, configuration: {pass-when: approved}}
-                          confirms: {type: scripted-judge, configuration: {pass-when: approved}}
-                        """);
+                Path services = pairServices(directory);
                 PUnit.declared("judged-pair").services(services).samples(100).measure();
                 PUnit.declared("judged-pair").services(services).samples(100).assertPasses();
                 Path reference;

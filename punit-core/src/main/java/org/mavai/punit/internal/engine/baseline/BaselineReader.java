@@ -24,6 +24,8 @@ import static org.mavai.punit.internal.engine.baseline.BaselineSchema.SCHEMA_VER
 import static org.mavai.punit.internal.engine.baseline.BaselineSchema.SCHEMA_VERSION_VALUE;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -301,21 +303,27 @@ public final class BaselineReader {
         Map<String, Object> block = requireMap(root, "latency");
         int contributing = requireInt(block, "contributingSamples");
         int total = requireInt(block, "totalSamples");
-        Duration p50 = block.containsKey("p50Ms")
-                ? Duration.ofMillis(requireInt(block, "p50Ms"))
-                : Duration.ZERO;
-        Duration p90 = block.containsKey("p90Ms")
-                ? Duration.ofMillis(requireInt(block, "p90Ms"))
-                : Duration.ZERO;
-        Duration p95 = block.containsKey("p95Ms")
-                ? Duration.ofMillis(requireInt(block, "p95Ms"))
-                : Duration.ZERO;
-        Duration p99 = block.containsKey("p99Ms")
-                ? Duration.ofMillis(requireInt(block, "p99Ms"))
-                : Duration.ZERO;
-        LatencyResult result = new LatencyResult(p50, p90, p95, p99, contributing);
-        long[] sorted = parseSortedLatencies(block, contributing);
+        LatencyResult result = new LatencyResult(percentile(block, "p50Ms"), percentile(block, "p90Ms"),
+                percentile(block, "p95Ms"), percentile(block, "p99Ms"), contributing);
+        double[] sorted = parseSortedLatencies(block, contributing);
         return new LatencyIndicator(result, sorted, contributing, total);
+    }
+
+    /** The interchange unit is milliseconds. Duration represents point estimates to the nearest nanosecond. */
+    private static Duration percentile(Map<String, Object> block, String key) {
+        if (!block.containsKey(key)) return Duration.ZERO;
+        double millis = requireDouble(block, key);
+        if (!Double.isFinite(millis) || millis < 0) {
+            throw new IllegalArgumentException("Invalid latency " + key);
+        }
+        try {
+            BigDecimal seconds = new BigDecimal(block.get(key).toString()).movePointLeft(3)
+                    .setScale(9, RoundingMode.HALF_UP);
+            return Duration.ofSeconds(seconds.toBigInteger().longValueExact(),
+                    seconds.remainder(BigDecimal.ONE).movePointRight(9).longValueExact());
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Latency out of range: " + key, e);
+        }
     }
 
     /**
@@ -328,9 +336,9 @@ public final class BaselineReader {
      * the full-vector form. A warning is the caller's responsibility
      * (saturation/feasibility surfaces in {@code DIR-LATENCY-SATURATION-AND-EXISTENCE-GATE-punit}).
      */
-    private long[] parseSortedLatencies(Map<String, Object> block, int contributing) {
+    private double[] parseSortedLatencies(Map<String, Object> block, int contributing) {
         if (!block.containsKey("sortedPassingLatenciesMs")) {
-            return new long[contributing]; // synthetic-zero fallback; deriver will produce conservative bound
+            return new double[contributing]; // synthetic-zero fallback; deriver will produce conservative bound
         }
         Object raw = block.get("sortedPassingLatenciesMs");
         if (!(raw instanceof List<?> list)) {
@@ -343,7 +351,7 @@ public final class BaselineReader {
                     "latency.sortedPassingLatenciesMs length (" + list.size()
                             + ") must equal contributingSamples (" + contributing + ")");
         }
-        long[] arr = new long[list.size()];
+        double[] arr = new double[list.size()];
         for (int i = 0; i < list.size(); i++) {
             Object v = list.get(i);
             if (!(v instanceof Number n)) {
@@ -351,7 +359,7 @@ public final class BaselineReader {
                         "latency.sortedPassingLatenciesMs[" + i + "] must be a number, got "
                                 + (v == null ? "null" : v.getClass().getSimpleName()));
             }
-            arr[i] = n.longValue();
+            arr[i] = n.doubleValue();
         }
         return arr;
     }

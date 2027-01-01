@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,8 +16,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mavai.punit.api.FactorBundle;
+import org.mavai.punit.api.PercentileKey;
+import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.covariate.CovariateProfile;
+import org.mavai.punit.api.spec.LatencyStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
+import org.mavai.punit.api.spec.PercentileLatency;
+import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.internal.util.HashUtils;
 import org.yaml.snakeyaml.Yaml;
 
@@ -147,6 +153,89 @@ class JudgeBindingConformanceTest {
         map(doc, "execution").put("samplesPlanned", 3);
         map(map(doc, "criteria"), "advice").put("wilsonLowerBound", 1.5);
         assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("invalid-record");
+    }
+
+    private static byte[] rust(String name) throws IOException {
+        try (var in = JudgeBindingConformanceTest.class.getResourceAsStream("/baselines/feotest/" + name)) {
+            return java.util.Objects.requireNonNull(in, name).readAllBytes();
+        }
+    }
+
+    @Test void rustMeasurementsSelectOnlyTheMatchingTenTrials() throws IOException {
+        var files = List.of("reference.yaml", "swapped.yaml");
+        for (String name : files) {
+            Path file = Files.write(temp.resolve(name), rust(name));
+            var record = new BaselineReader().read(file);
+            assertThat(record.latencyIndicator().passingPercentiles().p50()).isEqualTo(Duration.ZERO);
+            assertThat(record.latencyIndicator().contributingSamples()).isEqualTo(10);
+        }
+        for (String name : files) {
+            var current = identity(new Yaml().load(Files.readString(temp.resolve(name))));
+            for (Path target : List.of(temp, temp.resolve("reference.yaml"), temp.resolve("swapped.yaml"))) {
+                var result = new BaselineResolver(target).forRun(current).lookup("judged-pair",
+                        FactorsFingerprint.of(FactorBundle.empty()), "bernoulli-pass-rate",
+                        PerCriterionPassRateStatistics.class, current.profile(), List.of());
+                if (target.equals(temp) || target.equals(temp.resolve(name))) {
+                    assertThat(result.sourceFile()).contains(name);
+                    assertThat(result.selected().orElseThrow().byCriterion()).hasSize(2)
+                            .allSatisfy((id, rate) -> assertThat(rate.sampleCount()).isEqualTo(10));
+                } else {
+                    assertThat(result.selected()).isEmpty();
+                    assertThat(result.notes()).anyMatch(note -> note.contains("binding-mismatch"));
+                }
+            }
+        }
+    }
+
+    @Test void fractionalPercentilesAndSamplesSurviveRead() throws IOException {
+        Map<String, Object> doc = new Yaml().load(new String(rust("reference.yaml"), StandardCharsets.UTF_8));
+        var latency = map(doc, "latency");
+        latency.putAll(Map.of("p50Ms", 0.25, "p90Ms", 0.5, "p95Ms", 0.75, "p99Ms", 1.125,
+                "sortedPassingLatenciesMs", List.of(0, 0.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 1.125)));
+        var record = new BaselineReader().parse(signed(doc));
+        var points = record.latencyIndicator().passingPercentiles();
+        assertThat(points.p50()).isEqualTo(Duration.ofNanos(250_000));
+        assertThat(points.p90()).isEqualTo(Duration.ofNanos(500_000));
+        assertThat(points.p95()).isEqualTo(Duration.ofNanos(750_000));
+        assertThat(points.p99()).isEqualTo(Duration.ofNanos(1_125_000));
+        assertThat(record.latencyIndicator().sortedPassingLatenciesMs())
+                .containsExactly(0, 0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 1.125);
+        var stats = (LatencyStatistics) record.statisticsByCriterionName().get("percentile-latency");
+        assertThat(stats.preciseSortedLatenciesMs()).containsExactly(record.latencyIndicator().sortedPassingLatenciesMs());
+        assertThat(LatencyStatistics.fromPercentiles(points, 100).preciseSortedLatenciesMs()[49]).isEqualTo(0.25);
+        assertThatThrownBy(stats::sortedLatenciesMs).isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test void integerPercentilesDoNotMaskFractionalSamples() throws IOException {
+        Map<String, Object> doc = new Yaml().load(new String(rust("reference.yaml"), StandardCharsets.UTF_8));
+        var latency = map(doc, "latency");
+        latency.putAll(Map.of("p50Ms", 0, "p90Ms", 0,
+                "sortedPassingLatenciesMs", List.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0.25)));
+        var record = new BaselineReader().parse(signed(doc));
+        assertThat(record.latencyIndicator().sortedPassingLatenciesMs()[9]).isEqualTo(0.25);
+        latency.put("sortedPassingLatenciesMs", List.of(0, 0, 0, 0, 0, 0, 0, 0, 0.75, 0.25));
+        assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("ascending");
+    }
+
+    @Test void fractionalThresholdDecidesWithoutRounding() throws IOException {
+        Map<String, Object> doc = new Yaml().load(candidate("largeCompatible"));
+        doc.put("latency", Map.of("basis", "passing-samples", "contributingSamples", 1000, "totalSamples", 1000,
+                "p50Ms", 0.25, "p90Ms", 0.25, "p95Ms", 0.25, "p99Ms", 0.25,
+                "sortedPassingLatenciesMs", java.util.Collections.nCopies(1000, 0.25)));
+        var active = identity(doc);
+        Files.writeString(temp.resolve("advice.yaml"), signed(doc));
+        var stats = new BaselineResolver(temp).forRun(active).lookup("advice",
+                FactorsFingerprint.of(FactorBundle.empty()), "percentile-latency",
+                LatencyStatistics.class, active.profile(), List.of()).selected().orElseThrow();
+        var criterion = PercentileLatency.empirical(PercentileKey.P95);
+        double[] test = new double[200];
+        java.util.Arrays.fill(test, 0.25);
+        var pass = criterion.decide(test, stats, TestIntent.VERIFICATION);
+        assertThat(pass.verdict()).isEqualTo(Verdict.PASS);
+        assertThat(pass.detail()).containsEntry("threshold.p95", 0.25)
+                .containsEntry("threshold.p95.baselinePercentile", 0.25);
+        java.util.Arrays.fill(test, 0.251);
+        assertThat(criterion.decide(test, stats, TestIntent.VERIFICATION).verdict()).isEqualTo(Verdict.FAIL);
     }
 
     @Test void selectionMatrix() throws IOException {

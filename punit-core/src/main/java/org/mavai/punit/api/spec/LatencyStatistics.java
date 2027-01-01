@@ -18,7 +18,7 @@ import org.mavai.punit.api.LatencyResult;
  * for reporting.
  *
  * @param percentiles       the baseline's observed p50 / p90 / p95 / p99 — point estimates
- * @param sortedLatenciesMs sorted (ascending) passing-sample latencies in milliseconds;
+ * @param preciseSortedLatenciesMs sorted (ascending) passing-sample latencies in milliseconds;
  *                          length matches {@code sampleCount}
  * @param sampleCount       the number of successful latencies {@code n_b}
  * @param runSamples        the baseline run's sample size {@code N_b}, at least
@@ -26,7 +26,7 @@ import org.mavai.punit.api.LatencyResult;
  */
 public record LatencyStatistics(
         LatencyResult percentiles,
-        long[] sortedLatenciesMs,
+        double[] preciseSortedLatenciesMs,
         @Override int sampleCount,
         int runSamples) implements BaselineStatistics {
 
@@ -38,6 +38,11 @@ public record LatencyStatistics(
         this(percentiles, sortedLatenciesMs, sampleCount, sampleCount);
     }
 
+    /** Whole-millisecond constructor retained for existing callers. */
+    public LatencyStatistics(LatencyResult percentiles, long[] millis, int samples, int total) {
+        this(percentiles, Arrays.stream(millis).asDoubleStream().toArray(), samples, total);
+    }
+
     public LatencyStatistics {
         if (runSamples < sampleCount) {
             throw new IllegalArgumentException(
@@ -45,22 +50,25 @@ public record LatencyStatistics(
                             + sampleCount + ")");
         }
         Objects.requireNonNull(percentiles, "percentiles");
-        Objects.requireNonNull(sortedLatenciesMs, "sortedLatenciesMs");
+        Objects.requireNonNull(preciseSortedLatenciesMs, "preciseSortedLatenciesMs");
         if (sampleCount < 0) {
             throw new IllegalArgumentException(
                     "sampleCount must be non-negative, got " + sampleCount);
         }
-        if (sortedLatenciesMs.length != sampleCount) {
+        if (preciseSortedLatenciesMs.length != sampleCount) {
             throw new IllegalArgumentException(
-                    "sortedLatenciesMs length (" + sortedLatenciesMs.length
+                    "preciseSortedLatenciesMs length (" + preciseSortedLatenciesMs.length
                             + ") must equal sampleCount (" + sampleCount + ")");
         }
         // Defensive copy + validate sorted ascending.
-        sortedLatenciesMs = sortedLatenciesMs.clone();
-        for (int i = 1; i < sortedLatenciesMs.length; i++) {
-            if (sortedLatenciesMs[i] < sortedLatenciesMs[i - 1]) {
+        preciseSortedLatenciesMs = preciseSortedLatenciesMs.clone();
+        for (int i = 0; i < preciseSortedLatenciesMs.length; i++) {
+            if (!Double.isFinite(preciseSortedLatenciesMs[i]) || preciseSortedLatenciesMs[i] < 0) {
+                throw new IllegalArgumentException("Latency must be finite and non-negative");
+            }
+            if (i > 0 && preciseSortedLatenciesMs[i] < preciseSortedLatenciesMs[i - 1]) {
                 throw new IllegalArgumentException(
-                        "sortedLatenciesMs must be sorted ascending");
+                        "preciseSortedLatenciesMs must be sorted ascending");
             }
         }
     }
@@ -84,18 +92,18 @@ public record LatencyStatistics(
      */
     public static LatencyStatistics fromPercentiles(
             LatencyResult percentiles, int sampleCount) {
-        long[] sorted = new long[sampleCount];
-        long p50 = percentiles.p50().toMillis();
-        long p90 = percentiles.p90().toMillis();
-        long p95 = percentiles.p95().toMillis();
-        long p99 = percentiles.p99().toMillis();
+        double[] sorted = new double[sampleCount];
+        double p50 = milliseconds(percentiles.p50());
+        double p90 = milliseconds(percentiles.p90());
+        double p95 = milliseconds(percentiles.p95());
+        double p99 = milliseconds(percentiles.p99());
         int r50 = Math.max(1, (int) Math.ceil(0.50 * sampleCount));
         int r90 = Math.max(r50, (int) Math.ceil(0.90 * sampleCount));
         int r95 = Math.max(r90, (int) Math.ceil(0.95 * sampleCount));
         int r99 = Math.max(r95, (int) Math.ceil(0.99 * sampleCount));
         for (int i = 0; i < sampleCount; i++) {
             int rank = i + 1;
-            long v;
+            double v;
             if (rank <= r50) v = p50;
             else if (rank <= r90) v = p90;
             else if (rank <= r95) v = p95;
@@ -107,10 +115,13 @@ public record LatencyStatistics(
         // be equal to a lower one (degenerate distributions), but
         // never below it. The constructor's strict-ascending check
         // is satisfied because we built bucket-wise.
-        return new LatencyStatistics(percentiles, sorted, sampleCount);
+        return new LatencyStatistics(percentiles, sorted, sampleCount, sampleCount);
     }
 
-    /** Compact accessor returning a defensive copy. */
+    static double milliseconds(java.time.Duration duration) {
+        return duration.getSeconds() * 1000.0 + duration.getNano() / 1_000_000.0;
+    }
+
     /**
      * The baseline run's passing rate — the fraction of its samples that
      * passed every functional criterion — from which a test's expected
@@ -120,8 +131,25 @@ public record LatencyStatistics(
         return runSamples == 0 ? 0.0 : (double) sampleCount / runSamples;
     }
 
-    @Override
+    /**
+     * Original whole-millisecond view. Use {@link #preciseSortedLatenciesMs()} for family measurements.
+     * @throws ArithmeticException if a sample cannot be represented as whole milliseconds
+     */
     public long[] sortedLatenciesMs() {
-        return sortedLatenciesMs.clone();
+        return Arrays.stream(preciseSortedLatenciesMs).mapToLong(value -> {
+            if (value != Math.rint(value) || value >= 0x1p63) {
+                throw new ArithmeticException("Use preciseSortedLatenciesMs() for fractional or large latency");
+            }
+            return (long) value;
+        }).toArray();
+    }
+
+    boolean hasFractionalSamples() {
+        return Arrays.stream(preciseSortedLatenciesMs).anyMatch(value -> value != Math.rint(value));
+    }
+
+    @Override
+    public double[] preciseSortedLatenciesMs() {
+        return preciseSortedLatenciesMs.clone();
     }
 }

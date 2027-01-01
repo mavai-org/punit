@@ -22,9 +22,14 @@ import org.mavai.punit.api.LatencyResult;
  */
 public record LatencyIndicator(
         LatencyResult passingPercentiles,
-        long[] sortedPassingLatenciesMs,
+        double[] sortedPassingLatenciesMs,
         int contributingSamples,
         int totalSamples) {
+
+    /** Whole-millisecond constructor retained for existing callers. */
+    public LatencyIndicator(LatencyResult percentiles, long[] millis, int samples, int total) {
+        this(percentiles, Arrays.stream(millis).asDoubleStream().toArray(), samples, total);
+    }
 
     public LatencyIndicator {
         Objects.requireNonNull(passingPercentiles, "passingPercentiles");
@@ -44,8 +49,11 @@ public record LatencyIndicator(
                             + ") must equal contributingSamples (" + contributingSamples + ")");
         }
         sortedPassingLatenciesMs = sortedPassingLatenciesMs.clone();
-        for (int i = 1; i < sortedPassingLatenciesMs.length; i++) {
-            if (sortedPassingLatenciesMs[i] < sortedPassingLatenciesMs[i - 1]) {
+        for (int i = 0; i < sortedPassingLatenciesMs.length; i++) {
+            if (!Double.isFinite(sortedPassingLatenciesMs[i]) || sortedPassingLatenciesMs[i] < 0) {
+                throw new IllegalArgumentException("Latency must be finite and non-negative");
+            }
+            if (i > 0 && sortedPassingLatenciesMs[i] < sortedPassingLatenciesMs[i - 1]) {
                 throw new IllegalArgumentException(
                         "sortedPassingLatenciesMs must be sorted ascending");
             }
@@ -64,7 +72,7 @@ public record LatencyIndicator(
 
     /** Defensive copy of the sorted vector. */
     @Override
-    public long[] sortedPassingLatenciesMs() {
+    public double[] sortedPassingLatenciesMs() {
         return sortedPassingLatenciesMs.clone();
     }
 }

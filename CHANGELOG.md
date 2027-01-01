@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - MEASURE writes mavai-R 0.17.7 family v2 baselines. TEST and power analysis
   require the same check-to-judge assignments before selecting a measurement
   or using its sample counts (#351). Remeasure legacy baselines before reuse.
+- Baseline readers accept fractional millisecond percentiles and samples.
+  Use `LatencyStatistics.preciseSortedLatenciesMs()` for fractional data.
+  The original integer accessor rejects values it cannot represent.
 
 ## [0.20.0] — 2027-01-01
 

@@ -1,0 +1,109 @@
+schemaVersion: mavai-baseline-2
+serviceContractId: judged-pair
+serviceName: echo-service
+generatedAt: "2027-01-01T17:16:28Z"
+confidenceLevel: 0.95
+inputsIdentity: sha256:edf5bae3ceccc341e87ee08e96e5e9c07402cb2055d5f01152d2bc71e3c7f44e
+footprint: 9d7f0221
+covariateProfile:
+  judge:approves: 823b2dc1
+  judge:mentions-aspirin: 114b34fa
+  prefix: 'echo:'
+  serviceType: echo-model
+judgeBindings:
+  version: check-judge/1
+  sites:
+  - criterion: advice
+    slot: 0
+    optional: false
+    judge: approves
+    fingerprint: 823b2dc1
+  - criterion: advice
+    slot: 1
+    optional: false
+    judge: mentions-aspirin
+    fingerprint: 114b34fa
+  - criterion: fixed
+    slot: 0
+    optional: false
+    judge: mentions-aspirin
+    fingerprint: 114b34fa
+  - criterion: fixed
+    slot: 1
+    optional: false
+    judge: approves
+    fingerprint: 823b2dc1
+execution:
+  samplesPlanned: 10
+  samplesExecuted: 10
+  terminationReason: COMPLETED
+criteria:
+  advice:
+    mode: inferential
+    procedure: REGRESSION
+    trials: 10
+    successes: 10
+    observedPassRate: 1.0
+    standings:
+      rows:
+      - check: approves
+        failed: 0
+        inputIndex: 0
+        observedFraction: 1.0
+        optional: false
+        passed: 10
+        skipped: 0
+      - check: mentions-aspirin
+        failed: 0
+        inputIndex: 0
+        observedFraction: 1.0
+        optional: false
+        passed: 10
+        skipped: 0
+    wilsonLowerBound: 0.7870580299165931
+  fixed:
+    mode: inferential
+    procedure: REGRESSION
+    trials: 10
+    successes: 10
+    observedPassRate: 1.0
+    standings:
+      rows:
+      - check: approves
+        failed: 0
+        inputIndex: 0
+        observedFraction: 1.0
+        optional: false
+        passed: 10
+        skipped: 0
+      - check: mentions-aspirin
+        failed: 0
+        inputIndex: 0
+        observedFraction: 1.0
+        optional: false
+        passed: 10
+        skipped: 0
+    wilsonLowerBound: 0.7870580299165931
+cost:
+  totalTimeMs: 0
+  avgTimePerSampleMs: 0
+  totalTokens: 0
+  avgTokensPerSample: 0
+latency:
+  basis: passing-samples
+  contributingSamples: 10
+  totalSamples: 10
+  p50Ms: 0.0
+  p90Ms: 0.0
+  sortedPassingLatenciesMs:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+contentFingerprint: sha256:bf47d798440c73354cbf7415e368d9697044079f5d49c53489d6b817e39301e5

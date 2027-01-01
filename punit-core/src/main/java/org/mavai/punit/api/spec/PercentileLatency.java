@@ -300,7 +300,8 @@ public final class PercentileLatency<OT> implements Criterion<OT, LatencyStatist
                 return identityViolation.get();
             }
         }
-        return decide(successfulLatencies(summary), baseline, ctx.intent());
+        boolean fractional = baseline != null && baseline.hasFractionalSamples();
+        return decide(successfulLatencies(summary, fractional), baseline, ctx.intent());
     }
 
     /**
@@ -405,22 +406,22 @@ public final class PercentileLatency<OT> implements Criterion<OT, LatencyStatist
         }
         double observed = org.mavai.punit.statistics.LatencyStatistics.nearestRankPercentile(
                 latencies, key.value());
-        detail.put("observed." + k, (long) Math.floor(observed));
+        detail.put("observed." + k, milliseconds(observed));
         LatencyRules.PrecedenceThreshold t = LatencyRules.derivePrecedenceThreshold(
-                toDoubles(baseline.sortedLatenciesMs()), n, key.value(), alpha());
-        detail.put("threshold." + k + ".baselinePercentile", (long) t.baselinePercentile());
+                baseline.preciseSortedLatenciesMs(), n, key.value(), alpha());
+        detail.put("threshold." + k + ".baselinePercentile", milliseconds(t.baselinePercentile()));
         if (t.saturated()) {
             detail.put("saturated." + k, true);
             return Verdict.INCONCLUSIVE;
         }
-        long threshold = (long) t.threshold().getAsDouble();
-        detail.put("threshold." + k, threshold);
+        double threshold = t.threshold().getAsDouble();
+        detail.put("threshold." + k, milliseconds(threshold));
         detail.put("threshold." + k + ".rank", t.rank().getAsInt());
         if (nd.outcome() == LatencyRules.NondegeneracyOutcome.INCONCLUSIVE) {
             return Verdict.INCONCLUSIVE;
         }
         if (observed > threshold) {
-            detail.put("breach." + k, (long) Math.floor(observed));
+            detail.put("breach." + k, milliseconds(observed));
             return Verdict.FAIL;
         }
         return Verdict.PASS;
@@ -430,23 +431,22 @@ public final class PercentileLatency<OT> implements Criterion<OT, LatencyStatist
      * The durations, in milliseconds, of the samples that passed every
      * functional criterion. Every passing outcome is retained on the
      * summary (only failures are capped), so the outcomes list carries
-     * them all. Whole milliseconds, truncated exactly as the baseline
-     * records them, so the test's latencies and the baseline's are on
-     * one scale.
+     * them all. Keep native whole-millisecond measurements on their original
+     * scale. For a fractional baseline, retain the measured sub-millisecond
+     * part when comparing the observation with its order statistic.
      */
-    private static <OT> double[] successfulLatencies(SampleSummary<OT> summary) {
+    private static <OT> double[] successfulLatencies(SampleSummary<OT> summary, boolean fractional) {
         return summary.outcomes().stream()
                 .filter(outcome -> outcome.value().isOk())
-                .mapToDouble(outcome -> (double) outcome.duration().toMillis())
+                .mapToDouble(outcome -> fractional
+                        ? LatencyStatistics.milliseconds(outcome.duration())
+                        : outcome.duration().toMillis())
                 .toArray();
     }
 
-    private static double[] toDoubles(long[] values) {
-        double[] out = new double[values.length];
-        for (int i = 0; i < values.length; i++) {
-            out[i] = values[i];
-        }
-        return out;
+    private static Number milliseconds(double value) {
+        if (value == (long) value) return (long) value;
+        return value;
     }
 
     private static Verdict verdictOf(RuleVerdict verdict) {

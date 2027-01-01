@@ -41,6 +41,31 @@ Further tests cover both open confidence bounds, negative planned sample
 counts, an out-of-range Wilson bound and declarative judge rename, addition
 and removal before dispatch.
 
+## Reverse-reader regression (T355)
+
+The files under `punit-core/src/test/resources/baselines/feotest/` are
+unaltered public feotest MEASURE outputs from the T354 worktree. The SHA-256
+digests are `0338fff5a6a9c621cbdae315368afe1113638ec95fd495fb7e59475d41b83901`
+(reference) and `047a5d0b1aee2c40aa925616ac7ec421381ab9ccbb2e2f8ca6c7b8624e775d2b`
+(swap). Both carry ten samples and decimal zeros for latency. The tests read
+both files, verify the source chosen in each direction, reject the opposite
+assignment, and exercise the public declarative size limit.
+
+V2 latency percentiles are read as milliseconds into Java Duration at the
+nearest nanosecond. Ordered samples and empirical thresholds use double
+milliseconds. Use `LatencyStatistics.preciseSortedLatenciesMs()` for this
+vector. The original whole-millisecond accessor refuses fractional values.
+The criterion preserves sub-millisecond observations against a fractional
+sample vector. Native whole-millisecond comparisons retain their prior scale.
+Verdict XML 1.8 still uses integer milliseconds for evaluation attributes.
+Use the criterion detail for the fractional threshold and observation.
+
+The T355 regressions cover fractional p50, p90, p95 and p99, ordered and
+out-of-order fractional samples, and the original integer-percentile control
+with one 0.25 ms sample. Against a constant 0.25 ms baseline, 0.25 ms passes
+and 0.251 ms fails. Neither the observations nor the threshold are rounded
+before the comparison.
+
 ## Offline replay
 
 With the Gradle dependencies and release ZIPs cached, set
@@ -58,7 +83,7 @@ mkdir -p "$MAVAI_DECISION_RECORDS"
   --tests '*MuseumDecisionJudgeTest*' --rerun-tasks
 ```
 
-All 2,979 tests passed with none skipped (2,057 core, 491 declaration,
+All 2,985 tests passed with none skipped (2,062 core, 492 declaration,
 170 report, 260 LM unit, one museum mock test). Only scripted and local
 mock services were used.
 
@@ -98,7 +123,7 @@ The oracle passed eight positive records and 28 selections, rejected eleven
 invalid records and passed scalar ordering and six declaration cases. All ten
 PUnit exports validated. Qualification remained descriptive only.
 
-## Reader boundary
+## Historical reader boundary before T353 and T354
 
 PUnit read historical v1 assessments from all three producers. Contract-aware
 reuse requires proof of assignments, so legacy records require remeasurement.

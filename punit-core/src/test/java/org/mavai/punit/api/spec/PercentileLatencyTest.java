@@ -234,6 +234,24 @@ class PercentileLatencyTest {
     }
 
     @Test
+    void evaluatesMeasuredDurationsAgainstFractionalBaseline() {
+        double[] samples = new double[1000];
+        java.util.Arrays.fill(samples, 0.25);
+        var baseline = new LatencyStatistics(LatencyResult.empty(), samples, samples.length, samples.length);
+        samples[0] = 0;
+        baseline.preciseSortedLatenciesMs()[0] = 0;
+        assertThat(baseline.preciseSortedLatenciesMs()[0]).isEqualTo(0.25);
+        var trial = new ServiceContractOutcome<Object, String>(
+                Outcome.ok("ok"), STUB_CONTRACT, List.of(), 0L, Duration.ofNanos(251_000));
+        var run = new SampleSummary<String>(java.util.Collections.nCopies(200, trial), Duration.ofMillis(51),
+                200, 0, 0L, 0, LatencyResult.empty(), TerminationReason.COMPLETED, List.of(),
+                java.util.Map.of(), LatencyResult.empty(), List.of());
+        var result = PercentileLatency.<String>empirical(PercentileKey.P95).evaluate(ctx(run, Optional.of(baseline)));
+        assertThat(result.verdict()).isEqualTo(Verdict.FAIL);
+        assertThat(result.detail()).containsEntry("threshold.p95", 0.25).containsEntry("breach.p95", 0.251);
+    }
+
+    @Test
     @DisplayName("empirical() decides each percentile by latency/precedence against the baseline")
     void empiricalWithBaseline() {
         PercentileLatency<String> criterion = PercentileLatency.empirical(PercentileKey.P95, PercentileKey.P99);

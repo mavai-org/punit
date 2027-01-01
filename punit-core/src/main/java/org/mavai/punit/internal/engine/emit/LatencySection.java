@@ -98,6 +98,25 @@ public final class LatencySection {
 
     /** Overload taking pre-sorted passing latencies. */
     public static Optional<Map<String, Object>> blockFor(
+            LatencyResult percentiles, double[] sorted, int contributingSamples, int totalSamples) {
+        return blockFor(percentiles, contributingSamples, totalSamples).map(block -> {
+            block.put("sortedPassingLatenciesMs", java.util.Arrays.stream(sorted)
+                    .mapToObj(LatencySection::milliseconds).toList());
+            return block;
+        });
+    }
+
+    private static Number milliseconds(double value) {
+        if (value == (long) value) return (long) value;
+        return value;
+    }
+
+    private static Number milliseconds(java.time.Duration duration) {
+        if (duration.getNano() % 1_000_000 == 0) return duration.toMillis();
+        return duration.getSeconds() * 1000.0 + duration.getNano() / 1_000_000.0;
+    }
+
+    public static Optional<Map<String, Object>> blockFor(
             LatencyResult passingPercentiles, long[] sortedPassingLatenciesMs,
             int contributingSamples, int totalSamples) {
         Optional<Map<String, Object>> built =
@@ -130,16 +149,16 @@ public final class LatencySection {
         // p95 / p99). The artefact carries only the percentiles that
         // can be estimated reliably.
         if (isPercentileEmittable("p50", contributingSamples)) {
-            block.put("p50Ms", passingPercentiles.p50().toMillis());
+            block.put("p50Ms", milliseconds(passingPercentiles.p50()));
         }
         if (isPercentileEmittable("p90", contributingSamples)) {
-            block.put("p90Ms", passingPercentiles.p90().toMillis());
+            block.put("p90Ms", milliseconds(passingPercentiles.p90()));
         }
         if (isPercentileEmittable("p95", contributingSamples)) {
-            block.put("p95Ms", passingPercentiles.p95().toMillis());
+            block.put("p95Ms", milliseconds(passingPercentiles.p95()));
         }
         if (isPercentileEmittable("p99", contributingSamples)) {
-            block.put("p99Ms", passingPercentiles.p99().toMillis());
+            block.put("p99Ms", milliseconds(passingPercentiles.p99()));
         }
         return Optional.of(block);
     }

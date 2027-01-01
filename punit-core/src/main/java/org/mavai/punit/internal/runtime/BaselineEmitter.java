@@ -370,7 +370,7 @@ public final class BaselineEmitter {
     /**
      * Pull passing-sample latencies from the trial stream, in
      * milliseconds, sorted ascending. Underpins the
-     * {@link LatencyStatistics#sortedLatenciesMs()} field consumed by
+     * {@link LatencyStatistics#preciseSortedLatenciesMs()} field consumed by
      * {@code LatencyThresholdDeriver} per Statistical Companion §12.4.2.
      */
     private static long[] sortedPassingLatenciesMs(SampleSummary<?> summary) {

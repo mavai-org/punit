@@ -112,6 +112,9 @@ val fetchPublishedFormats by tasks.registering {
 
 tasks.processTestResources {
     dependsOn(fetchPublishedFormats)
+    from(rootProject.file("punit-core/src/test/resources/baselines/feotest")) {
+        into("baselines/feotest")
+    }
     from(publishedFormatsDir.map { it.dir("formats/corpus/valid") }) {
         include("contract-bound-passages.yaml")
         into("org/mavai/punit/decl/internal/run")
