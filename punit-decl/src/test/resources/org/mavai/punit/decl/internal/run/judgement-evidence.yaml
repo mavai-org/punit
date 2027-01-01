@@ -1,0 +1,12 @@
+format: mavai-contract/1
+contract: judgement-evidence
+service: echo-service
+criteria:
+  - name: on-topic
+    threshold: 0.9
+    postconditions:
+      - judge: mentions-aspirin
+      - judge: mentions-aspirin
+inputs:
+  - "Is aspirin safe?"
+  - "Is aspirin safe?"

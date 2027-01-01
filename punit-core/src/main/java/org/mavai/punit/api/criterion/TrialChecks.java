@@ -13,6 +13,8 @@ import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
+import org.mavai.punit.api.judge.JudgementEvidence.State;
+import org.mavai.punit.api.judge.capture.EvidenceTrial;
 
 /**
  * Evaluates the checks that need the trial: input-aware checks and
@@ -79,12 +81,14 @@ final class TrialChecks {
      * @throws JudgeDefectException when the judge throws or returns
      *     nothing
      */
-    static <T> PostconditionResult ask(Postcondition.Judged<T> judged, TrialContext trial, T value) {
+    static <T> PostconditionResult ask(Postcondition.Judged<T> judged, TrialContext trial, T value,
+                                       EvidenceTrial.Check evidence) {
         String description = judged.description();
         boolean required = judged.required();
         Judge judge = judged.judge();
         String judgedText = judged.response().apply(value);
         if (judgedText == null) {
+            if (evidence != null) evidence.end(State.MISSING_RESPONSE);
             // The part of the response this check judges is absent:
             // the check fails, and the judge is not asked.
             return PostconditionResult.failed(description,
@@ -102,6 +106,7 @@ final class TrialChecks {
         // A tracker per request: the judge's tokens are its own, kept
         // apart from the service's.
         TokenTracker tracker = TokenTracker.create();
+        if (evidence != null) evidence.requested(request);
         JudgeAnswer answered;
         try {
             answered = judge.judge(request, tracker);
@@ -114,6 +119,7 @@ final class TrialChecks {
         if (answered == null) {
             throw new JudgeDefectException(judge.name(), "returned no answer", null);
         }
+        if (evidence != null) evidence.answered(answered);
         JudgeFinding.Ending ending = switch (answered.judgement()) {
             case Outcome.Fail<Judgement> undelivered ->
                     new JudgeFinding.Ending.Undelivered(undelivered.failure());

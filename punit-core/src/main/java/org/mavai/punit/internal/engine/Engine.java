@@ -18,6 +18,7 @@ import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.criterion.CriterionDefectException;
 import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeFinding;
+import org.mavai.punit.api.judge.capture.EvidenceRun;
 import org.mavai.punit.api.spec.BaselineProvider;
 import org.mavai.punit.api.spec.Configuration;
 import org.mavai.punit.api.spec.CriterionSampleCounts;
@@ -40,6 +41,7 @@ import org.mavai.punit.internal.engine.baseline.BaselineIdentity;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.SampleSizeResolver;
 import org.mavai.punit.internal.engine.baseline.YamlBaselineProvider;
+import org.mavai.punit.internal.engine.emit.EmittedKeys;
 import org.mavai.punit.statistics.ComplianceRule;
 import org.mavai.punit.statistics.DecisionRule;
 import org.mavai.punit.statistics.Methodology;
@@ -93,15 +95,15 @@ public final class Engine {
      */
     public EngineResult run(Spec spec) {
         Objects.requireNonNull(spec, "spec");
-        return spec.dispatch(new Spec.Dispatcher<EngineResult>() {
+        return EvidenceRun.execute(spec, evidence -> spec.dispatch(new Spec.Dispatcher<EngineResult>() {
             @Override
             public <FT, IT, OT> EngineResult apply(TypedSpec<FT, IT, OT> typed) {
-                return runTyped(typed);
+                return runTyped(typed, evidence);
             }
-        });
+        }));
     }
 
-    private <FT, IT, OT> EngineResult runTyped(TypedSpec<FT, IT, OT> spec) {
+    private <FT, IT, OT> EngineResult runTyped(TypedSpec<FT, IT, OT> spec, EvidenceRun evidence) {
         // Each configuration starts its input cursor at 0. In an
         // explore / optimize grid, cells must be compared on the same
         // inputs so that the factor change is the only variable; an
@@ -153,9 +155,11 @@ public final class Engine {
             // runs nothing and concludes with its refusal.
             Optional<EngineResult> refused = spec.refusal(active, resolution.effective());
             if (refused.isPresent()) {
+                if (evidence != null) evidence.refused(resolution.effective());
                 return refused.get();
             }
-            SampleSummary<OT> summary = runConfig(spec, uc, cfg, 0, resolution.effective());
+            SampleSummary<OT> summary = runConfig(spec, uc, cfg, 0, resolution.effective(), evidence);
+            if (evidence != null) evidence.ended(summary.terminationReason());
             spec.consume(cfg, summary);
         }
         return spec.conclude(active);
@@ -166,7 +170,7 @@ public final class Engine {
             ServiceContract<FT, IT, OT> serviceContract,
             Configuration<FT, IT, OT> cfg,
             int cycleStart,
-            int effectiveSamples) {
+            int effectiveSamples, EvidenceRun evidence) {
 
         BudgetTracker tracker = new BudgetTracker(
                 spec.timeBudget(), spec.tokenBudget(), spec.tokenCharge());
@@ -187,9 +191,11 @@ public final class Engine {
                     cfg.inputs(),
                     effectiveSamples,
                     cycleStart,
-                    agg,
+                    evidence == null ? agg : evidence.observe(
+                            agg, effectiveSamples, cfg.inputs().size(), cycleStart, EmittedKeys::bound),
                     tracker::shouldStopBeforeNextSample);
         } catch (JudgeDefectException defect) {
+            if (evidence != null) evidence.ended(TerminationReason.JUDGE_DEFECT);
             SampleSummary<OT> soFar = agg.toSummary(Duration.ofNanos(System.nanoTime() - t0));
             Optional<StoppedRun> stopped = agg.stop().flatMap(stop -> spec.stoppedRun(soFar, stop));
             if (stopped.isPresent()) {

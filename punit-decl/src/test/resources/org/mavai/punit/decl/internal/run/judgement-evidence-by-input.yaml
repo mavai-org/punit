@@ -1,0 +1,12 @@
+format: mavai-contract/1
+contract: judgement-evidence-by-input
+service: echo-service
+criteria:
+  - name: correct
+    threshold: 0.9
+    contains: "echo"
+inputs:
+  - input: "Is aspirin safe?"
+    expected: {judge: equivalent, rubric: "aspirin"}
+  - input: "Is aspirin safe?"
+    expected: {judge: equivalent, rubric: "safe"}

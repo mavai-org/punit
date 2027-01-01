@@ -29,6 +29,10 @@ public interface SampleExecutor {
      * successive invocations (so a call with {@code cycleStart = k}
      * reads input {@code inputs.get((k) % inputs.size())} first).
      *
+     * <p>Invoke the contract through {@link SampleObserver#apply} on the worker
+     * that knows the sample index. Bypassing this hook leaves optional judgement
+     * evidence incomplete. Continue to report outcomes via onSample/onDefect.
+     *
      * <p>Before each sample, the executor consults {@code stopRequested}
      * and halts when it returns true.
      *

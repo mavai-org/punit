@@ -87,7 +87,7 @@ public final class SerialSampleExecutor implements SampleExecutor {
             long t0 = System.nanoTime();
             ServiceContractOutcome<IT, OT> outcome;
             try {
-                outcome = serviceContract.apply(input, tracker);
+                outcome = observer.apply(i, serviceContract, input, tracker);
             } catch (Throwable t) {
                 Duration elapsed = Duration.ofNanos(System.nanoTime() - t0);
                 observer.onDefect(i, t, elapsed);

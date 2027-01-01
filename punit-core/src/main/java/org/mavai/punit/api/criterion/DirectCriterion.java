@@ -9,6 +9,8 @@ import org.mavai.punit.api.Postcondition;
 import org.mavai.punit.api.PostconditionResult;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeDefectException;
+import org.mavai.punit.api.judge.JudgementEvidence.State;
+import org.mavai.punit.api.judge.capture.EvidenceTrial;
 
 /**
  * A criterion whose postconditions evaluate directly against the
@@ -196,7 +198,7 @@ final class DirectCriterion<O> implements Criterion<O> {
             Postcondition<T> p = chain.get(index);
             boolean definitelyFailed = standing.failed(largestBudget);
             Optional<PostconditionResult> result =
-                    evaluateOne(id, p, value, expected, trial, definitelyFailed);
+                    evaluateOne(id, p, value, expected, trial, definitelyFailed, index);
             if (result.isPresent()) {
                 PostconditionResult r = result.get();
                 if (r instanceof PostconditionResult.Judged judged) {
@@ -223,7 +225,7 @@ final class DirectCriterion<O> implements Criterion<O> {
      */
     private static <T> Optional<PostconditionResult> evaluateOne(
             String id, Postcondition<T> p, T value, Optional<T> expected, TrialContext trial,
-            boolean definitelyFailed) {
+            boolean definitelyFailed, int index) {
         return switch (p) {
             case Postcondition.Leaf<T> leaf -> Optional.of(leaf.evaluate(value));
             case Postcondition.Matching<T> m -> Optional.of(m.match(
@@ -237,14 +239,18 @@ final class DirectCriterion<O> implements Criterion<O> {
             case Postcondition.InputAware<T> aware ->
                     TrialChecks.check(aware, trial, value);
             case Postcondition.Judged<T> judged -> {
-                if (!TrialChecks.appliesTo(judged, trial)) {
+                boolean applicable = TrialChecks.appliesTo(judged, trial);
+                var evidence = EvidenceTrial.check(id, index, judged.judge(), applicable);
+                if (!applicable) {
+                    if (evidence != null) evidence.end(State.INAPPLICABLE);
                     yield Optional.empty();
                 }
                 if (definitelyFailed) {
+                    if (evidence != null) evidence.end(State.SHORT_CIRCUITED);
                     yield Optional.of(TrialChecks.skipped(judged));
                 }
                 try {
-                    yield Optional.of(TrialChecks.ask(judged, trial, value));
+                    yield Optional.of(TrialChecks.ask(judged, trial, value, evidence));
                 } catch (JudgeDefectException defect) {
                     throw defect.inCriterion(id);
                 }
