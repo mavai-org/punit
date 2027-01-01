@@ -1150,6 +1150,87 @@ each judge, its fingerprint, its passed, failed, cannot-judge,
 undelivered and skipped counts, and its reasoning for the first trials
 it failed.
 
+**Review every judgement in one run.** Use
+`org.mavai.punit.api.judge.JudgementEvidence` to stream judged checks to
+your own consumer. The ordinary verdict still includes only a bounded
+selection of examples. Capture is off by default.
+
+For example, count all passed answers from an existing scripted sampling
+using structural metadata alone.
+
+```java
+import org.mavai.punit.api.judge.JudgementEvidence;
+import org.mavai.punit.api.judge.JudgementEvidence.*;
+import org.mavai.punit.runtime.PUnit;
+
+// In a test with a factorless sampling and a scripted judge
+var passed = new java.util.concurrent.atomic.AtomicLong();
+var capture = new JudgementEvidence(Policy.metadataOnly(), event -> {
+    if (event.state() == State.PASSED) passed.incrementAndGet();
+});
+try {
+    capture.run(() -> PUnit.testing(sampling).assertPasses());
+} finally {
+    var result = capture.result();
+    if (result.complete()) System.out.println("Passed answers = " + passed.get());
+    else System.err.println("Partial evidence " + result.status());
+}
+```
+
+Use a fresh capture for one synchronous TEST, MEASURE or EXPLORE
+invocation on the registering thread. A file-driven run can use
+`capture.run(() -> PUnit.declared("advice").assertPasses())`.
+For a return value use
+`capture.get(() -> PUnit.measuring(sampling).runSamples())`.
+The first engine execution consumes the registration. OPTIMIZE returns
+`UNSUPPORTED_MODE` for capture and continues ordinary execution.
+
+Each `REQUESTED` event and its answer share a site key. This identifies
+the run, configuration occurrence, trial ordinal, input index, criterion,
+declared check slot, optionality, judge and fingerprint. Positions start
+at zero. Repeated inputs and repeated configuration values retain
+distinct occurrences. A successful retry has one answer with its attempt
+count. A missing response projection fails the check without a judge
+call. A skipped, unavailable or stopped site has a terminal event even
+when no request was sent. Trials never started produce no events.
+The summary reports unstarted trials within configurations the engine reached.
+Parallel completions may interleave across sites. Custom sample executors
+must use `SampleObserver.apply` on each worker to provide the trial index.
+
+Enable sensitive fields individually only with permission. For example,
+the following policy withholds the input and rubric, masks the projected
+service response and includes the explanation supplied by the judge.
+
+```java
+var policy = new Policy(Projection.omit(), Projection.redact(text -> "[masked]"),
+                        Projection.omit(), Projection.include(), 2048);
+```
+
+Projection runs on the trial worker before queueing. Redactors must be
+thread-safe and nonblocking. Each field distinguishes absent, withheld,
+redacted and included values. Text longer than the chosen number of
+Unicode code points is truncated after projection. This policy applies
+to the callback only. Existing verdict examples and ordinary logs retain
+their own disclosure behaviour.
+
+A single worker calls the sink in order, starting with `onStart` and
+ending with `onEnd` on a successful export. The default queue holds 256
+callbacks and waits up to five seconds for each blocked enqueue, for started
+workers to finish, and for the final drain. Cancellation can return before
+a worker exits its judge. PUnit waits for its terminal event before
+`onEnd`. A worker that fails to drain in time produces a `TIMED_OUT`
+capture without a successful end marker.
+Slow consumers can affect wall-clock budgets. A timeout or a failed
+projection, callback or finalisation leaves the export incomplete.
+A test stopped by a judge defect can still have complete evidence of
+the work actually executed. Inspect `result().complete()` independently
+of the test outcome. A failed consumer may receive no end marker.
+
+Your consumer controls persistence, permissions, retention and deletion,
+including partial outputs. For durable storage, acknowledge `onEnd` only
+after successful finalisation. Treat records lacking a successful end
+marker as incomplete. PUnit writes no additional evidence file.
+
 **Measuring a judge.** A judge is a stochastic service, and its own
 accuracy deserves evidence. Name the judge as a contract's `service:`,
 or call it from a `ServiceContract` in code, and it is tested like any

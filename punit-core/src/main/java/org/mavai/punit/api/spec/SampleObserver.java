@@ -2,7 +2,9 @@ package org.mavai.punit.api.spec;
 
 import java.time.Duration;
 
+import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.ServiceContractOutcome;
+import org.mavai.punit.api.TokenTracker;
 
 /**
  * Synchronous sink for individual sample observations. The
@@ -25,6 +27,15 @@ import org.mavai.punit.api.ServiceContractOutcome;
  * @param <OT> the outcome value type
  */
 public interface SampleObserver<OT> {
+
+    /**
+     * Invoke one trial on its worker thread. Executors should use this hook
+     * so optional evidence capture knows the trial index before dispatch.
+     */
+    default <F, I> ServiceContractOutcome<I, OT> apply(int index, ServiceContract<F, I, OT> contract,
+                                                     I input, TokenTracker tracker) {
+        return contract.apply(input, tracker);
+    }
 
     /**
      * Invoked after the executor has invoked {@code serviceContract.apply(input)}
