@@ -366,9 +366,10 @@ public final class Engine {
                 successes++;
                 if (stamped.undecided()) {
                     undecided++;
+                } else {
+                    passingForLatency.add(stamped);
                 }
                 retained.add(stamped);
-                passingForLatency.add(stamped);
             } else {
                 failures++;
                 if (retainedFailures < maxExampleFailures) {

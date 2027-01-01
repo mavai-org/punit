@@ -1,0 +1,14 @@
+format: mavai-contract/1
+contract: sparse-legacy-present
+service: museum-desk
+criteria:
+  - name: criterion-0
+    threshold: 0.5
+    postconditions:
+      - judge: reference-checker
+        rubric: {from-input: reference-0-0}
+inputs:
+  - input: A museum question
+    values:
+      reference-0-0: "sparse-legacy-present:criterion:0:0"
+    expected: {judge: reference-checker, rubric: "sparse-legacy-present:legacy-input:0:1"}

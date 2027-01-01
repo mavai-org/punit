@@ -201,6 +201,7 @@ public final class DeclaredRun implements Declared {
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);
+        judges.includeQualification(declaration);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, Map.of(), null, registry, judges);
         Criteria<String> criteria = compiler.compile();
@@ -214,7 +215,7 @@ public final class DeclaredRun implements Declared {
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
-                                services, identityFeed, configuration, inputs, true))
+                                services, identityFeed, judges, configuration, inputs, true))
                         .inputs(AssessmentIdentity.supplier(declaration, inputs))
                         .samples(perConfig)
                         .build();
@@ -292,6 +293,7 @@ public final class DeclaredRun implements Declared {
         Map<String, String> covariateFeed = registry.covariateFeed(declaration.service());
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);
+        judges.includeQualification(declaration);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, Map.of(), null, registry, judges);
         Criteria<String> criteria = compiler.compile();
@@ -309,7 +311,7 @@ public final class DeclaredRun implements Declared {
                 Sampling.<Map<String, Object>, Object, String>builder()
                         .serviceContractFactory(configuration -> exploreContract(
                                 declaration, criteria,
-                                services, identityFeed, configuration, inputs, false))
+                                services, identityFeed, judges, configuration, inputs, false))
                         .inputs(AssessmentIdentity.supplier(declaration, inputs))
                         .samples(perIteration)
                         .build();
@@ -416,9 +418,11 @@ public final class DeclaredRun implements Declared {
             Criteria<String> criteria,
             ServicesResolver services,
             Map<String, String> covariateFeed,
+            JudgeResolver judges,
             Map<String, Object> configuration,
             List<Object> inputs,
             boolean lenient) {
+        var decisionBindings = judges.decisionBindings();
         final ConfiguredService point;
         if (lenient) {
             ServiceType.ExplorePoint explorePoint =
@@ -434,7 +438,7 @@ public final class DeclaredRun implements Declared {
         inputs.forEach(input -> point.admit(InputOccurrence.serviceValue(input)));
         Map<String, String> covariates =
                 new LinkedHashMap<>(point.configurationCovariates());
-        if (declaration.hasBoundOperands() && !"decision-model".equals(covariates.get("serviceType"))) {
+        if (declaration.hasBoundOperands() && decisionBindings.isEmpty() && !"decision-model".equals(covariates.get("serviceType"))) {
             covariates.remove("serviceType");
         }
         covariates.putAll(covariateFeed);
@@ -461,9 +465,7 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public java.util.Optional<AssessmentCorpus> assessmentCorpus() {
-                return declaration.hasBoundOperands()
-                        ? java.util.Optional.of(new AssessmentCorpus(declaration.service(), AssessmentIdentity.corpus(declaration)))
-                        : java.util.Optional.empty();
+                return judges.assessmentCorpus(declaration);
             }
 
             @Override
@@ -608,16 +610,22 @@ public final class DeclaredRun implements Declared {
             }
         }
         Map<String, String> covariates = new LinkedHashMap<>(configurationCovariates);
-        if (declaration.hasBoundOperands() && !"decision-model".equals(covariates.get("serviceType"))) {
-            covariates.remove("serviceType");
-        }
-        covariates.putAll(covariateFeed);
         StockViews views = new StockViews(declaration, registry);
         JudgeResolver judges = new JudgeResolver(services);
+        judges.includeQualification(declaration);
         CriteriaCompiler compiler = new CriteriaCompiler(
                 declaration, views, claims.tolerateByCriterion(), claims.power(),
                 registry, judges);
         Criteria<String> criteria = compiler.compile();
+        var decisionBindings = judges.decisionBindings();
+        if (declaration.hasBoundOperands() && decisionBindings.isEmpty() && !"decision-model".equals(covariates.get("serviceType"))) {
+            covariates.remove("serviceType");
+        }
+        if (testPosture && declaration.criteria().stream().anyMatch(c -> c.empirical())
+                && decisionBindings.values().stream().anyMatch(identity -> !"verified".equals(identity.get("state")))) {
+            throw new ContractConfigurationException("Empirical assessment requires a verified decision judge revision before dispatch");
+        }
+        covariates.putAll(covariateFeed);
         // Each judge the contract uses is part of the run's identity.
         covariates.putAll(judges.covariates());
         AssessmentIdentity.add(declaration, covariates);
@@ -649,9 +657,7 @@ public final class DeclaredRun implements Declared {
 
             @Override
             public java.util.Optional<AssessmentCorpus> assessmentCorpus() {
-                return declaration.hasBoundOperands()
-                        ? java.util.Optional.of(new AssessmentCorpus(declaration.service(), AssessmentIdentity.corpus(declaration)))
-                        : java.util.Optional.empty();
+                return judges.assessmentCorpus(declaration);
             }
 
             @Override

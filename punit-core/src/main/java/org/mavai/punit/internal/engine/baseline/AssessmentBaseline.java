@@ -15,6 +15,7 @@ import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
 import org.mavai.punit.api.spec.SampleSummary;
 import org.mavai.punit.internal.engine.emit.EmittedKeys;
 import org.mavai.punit.internal.engine.emit.FailureDistributions;
+import org.mavai.punit.internal.engine.emit.JudgeEvidenceBlocks;
 import org.mavai.punit.internal.engine.emit.LatencySection;
 import org.mavai.punit.internal.engine.emit.StandingsBlocks;
 import org.mavai.punit.internal.util.HashUtils;
@@ -24,6 +25,8 @@ import org.mavai.punit.statistics.StatisticalDefaults;
 /** Writes the family interchange representation of an input-bound measurement. */
 public final class AssessmentBaseline {
     public static final String COVARIATE = "mavai:assessment/1";
+    /** Canonical records use the service name, inputs and complete covariates in place of PUnit's factor hash. */
+    public static final String FAMILY_FACTORS = "family";
     static final String VERSION = "mavai-baseline-1";
 
     private AssessmentBaseline() { }
@@ -54,6 +57,12 @@ public final class AssessmentBaseline {
 
     public static String encode(BaselineRecord record, Configuration<?, ?, ?> configuration,
             SampleSummary<?> summary, List<? extends Criterion<?>> criteria) {
+        return encode(record, configuration, summary, criteria, java.util.Optional.empty());
+    }
+
+    public static String encode(BaselineRecord record, Configuration<?, ?, ?> configuration,
+            SampleSummary<?> summary, List<? extends Criterion<?>> criteria,
+            java.util.Optional<ServiceContract.AssessmentCorpus> corpus) {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("schemaVersion", VERSION);
         root.put("serviceContractId", record.serviceContractId());
@@ -64,6 +73,10 @@ public final class AssessmentBaseline {
         root.put("covariateProfile", record.covariateProfile().values());
         root.put("execution", Map.of("samplesPlanned", configuration.samples(),
                 "samplesExecuted", summary.total(), "terminationReason", summary.terminationReason().name()));
+        corpus.filter(value -> !value.decisionJudges().isEmpty()).ifPresent(value -> {
+            root.put("decisionJudgeIdentity", value.decisionJudges());
+            if (!value.decisionFactors().isEmpty()) root.put("factorRecord", value.decisionFactors());
+        });
         root.put("criteria", criterionRows(record, summary, criteria));
         List<Map<String, Object>> inputs = new ArrayList<>();
         for (int index = 0; index < configuration.inputs().size(); index++) {
@@ -74,6 +87,13 @@ public final class AssessmentBaseline {
         }
         if (!inputs.isEmpty()) {
             root.put("inputs", inputs);
+        }
+        Map<String, Object> cost = new LinkedHashMap<>();
+        JudgeEvidenceBlocks.addTokenRows(cost, summary, criteria);
+        if (!cost.isEmpty()) {
+            cost.put("totalTokens", summary.tokensConsumed());
+            cost.put("totalTimeMs", summary.elapsed().toMillis());
+            root.put("cost", cost);
         }
         LatencySection.blockFor(summary).ifPresent(block -> root.put("latency", block));
         if (record.expiresInDays() > 0) {
@@ -88,6 +108,7 @@ public final class AssessmentBaseline {
         var rates = (PerCriterionPassRateStatistics) record.statisticsByCriterionName().get("bernoulli-pass-rate");
         var standings = record.postconditionStandings().map(StandingsBlocks::byCriterion).orElse(Map.of());
         Map<String, Object> rows = new LinkedHashMap<>();
+        var evidence = JudgeEvidenceBlocks.byCriterion(summary, criteria);
         for (var criterion : criteria) {
             String id = criterion.id();
             var rate = rates.byCriterion().get(id);
@@ -95,6 +116,9 @@ public final class AssessmentBaseline {
                 continue;
             }
             Map<String, Object> row = criterionRow(rate, criterion.posture().kind());
+            if (evidence.containsKey(id)) {
+                row.put("judgeEvidence", evidence.get(id));
+            }
             String key = EmittedKeys.bound(id);
             if (standings.containsKey(key)) {
                 row.put("standings", standings.get(key));

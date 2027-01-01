@@ -35,6 +35,22 @@ public sealed interface Judgement {
         return new CannotJudge(explanation);
     }
 
+    /** A categorical result from a decision judge. Only a selected label has a probability. */
+    record Choice(String cause, String label, java.math.BigDecimal probability) {
+        public Choice {
+            if ("selected".equals(cause)) {
+                if (label == null || !java.util.Set.of("pass", "fail", "cannot-judge").contains(label)
+                        || probability == null || probability.signum() < 0
+                        || probability.compareTo(java.math.BigDecimal.ONE) > 0) {
+                    throw new IllegalArgumentException("invalid selected choice");
+                }
+            } else if (!("tie".equals(cause) || "abstained".equals(cause))
+                    || label != null || probability != null) {
+                throw new IllegalArgumentException("invalid undecided choice");
+            }
+        }
+    }
+
     /** A pass. Made by {@link Judgement#pass()} and {@link Judgement#pass(String)}. */
     final class Pass implements Judgement {
 

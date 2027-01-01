@@ -130,7 +130,8 @@ tasks.test {
     // exactly as it provisions the registrations; nothing connects.
     // The decision corpus loads both deployment profiles without invoking them.
     environment("MAVAI_SYSTEM_ONE_PROFILES", """
-        {"fixture-a":{"deployment":"local-a","url":"http://127.0.0.1:1/v1/systemone"},
+        {"fixture":{"deployment":"local-museum","url":"http://127.0.0.1:1/v1/systemone"},
+         "fixture-a":{"deployment":"local-a","url":"http://127.0.0.1:1/v1/systemone"},
          "fixture-b":{"deployment":"local-b","url":"http://127.0.0.1:1/v1/systemone"}}
     """.trimIndent())
     environment("MAVAI_LLM_ENDPOINT", "https://conformance.invalid/v1")

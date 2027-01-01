@@ -51,10 +51,7 @@ final class InputsParser {
             // `response:` marks a judged exchange; an entry-level
             // `rubric:` belongs to one and is refused without it.
             boolean exchange = keys.contains("response") || keys.contains("rubric");
-            if (exchange && !keys.contains("expected")) {
-                inputs.add(InputDeclaration.bare(
-                        judgedExchange(requireMapping(entry, where), where)));
-            } else if (exchange || (keys.contains("input") && (keys.contains("values") || keys.contains("expected")))) {
+            if (exchange || (keys.contains("input") && (keys.contains("values") || keys.contains("expected")))) {
                 Map<String, Object> pair = requireMapping(entry, where);
                 if (!exchange && !Set.of("input", "expected", "values").containsAll(keys)) {
                     throw fail(where + ": invalid input binding shape: unknown ordinary input key");
@@ -112,7 +109,7 @@ final class InputsParser {
      */
     private static JudgedExchange judgedExchange(Map<String, Object> entry, String where) {
         List<String> unknown = entry.keySet().stream()
-                .filter(key -> !EXCHANGE_KEYS.contains(key) && !key.equals("expected"))
+                .filter(key -> !EXCHANGE_KEYS.contains(key) && !key.equals("expected") && !key.equals("values"))
                 .sorted()
                 .map(key -> "`" + key + ":`")
                 .toList();

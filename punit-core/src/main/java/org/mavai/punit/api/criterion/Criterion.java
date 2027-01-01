@@ -141,6 +141,16 @@ public interface Criterion<O> {
         return judges();
     }
 
+    /** Applicable declared judge sites, including their positions among deterministic checks. */
+    default List<JudgeSite> judgeSites(TrialContext trial) {
+        List<Judge> judges = trial == null ? judges() : judgesFor(trial);
+        return java.util.stream.IntStream.range(0, judges.size())
+                .mapToObj(i -> new JudgeSite(i, judges.get(i))).toList();
+    }
+
+    /** The position of a judge in its criterion's declared chain. */
+    record JudgeSite(int index, Judge judge) { }
+
     /**
      * Whether this criterion needs the sample's known-expected value
      * to evaluate. Returns {@code true} when the criterion carries at

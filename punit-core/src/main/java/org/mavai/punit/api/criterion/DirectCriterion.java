@@ -83,6 +83,11 @@ final class DirectCriterion<O> implements Criterion<O> {
     }
 
     @Override
+    public List<JudgeSite> judgeSites(TrialContext trial) {
+        return DirectCriterion.sitesOf(postconditions, trial);
+    }
+
+    @Override
     public List<Judge> judges() {
         return judgesOf(postconditions);
     }
@@ -90,6 +95,17 @@ final class DirectCriterion<O> implements Criterion<O> {
     @Override
     public List<Judge> judgesFor(TrialContext trial) {
         return judgesOf(postconditions, trial);
+    }
+
+    static <T> List<JudgeSite> sitesOf(List<Postcondition<T>> chain, TrialContext trial) {
+        List<JudgeSite> sites = new ArrayList<>();
+        for (int i = 0; i < chain.size(); i++) {
+            if (chain.get(i) instanceof Postcondition.Judged<T> check
+                    && (trial == null || TrialChecks.appliesTo(check, trial))) {
+                sites.add(new JudgeSite(i, check.judge()));
+            }
+        }
+        return List.copyOf(sites);
     }
 
     static <T> List<Judge> judgesOf(List<Postcondition<T>> chain, TrialContext trial) {
@@ -176,14 +192,20 @@ final class DirectCriterion<O> implements Criterion<O> {
         int largestBudget = optionalSlack.map(slack -> slack.resolve((int) declared)).orElse(0);
         List<PostconditionResult> results = new ArrayList<>();
         Standing standing = new Standing();
-        for (Postcondition<T> p : chain) {
+        for (int index = 0; index < chain.size(); index++) {
+            Postcondition<T> p = chain.get(index);
             boolean definitelyFailed = standing.failed(largestBudget);
             Optional<PostconditionResult> result =
                     evaluateOne(id, p, value, expected, trial, definitelyFailed);
-            result.ifPresent(r -> {
+            if (result.isPresent()) {
+                PostconditionResult r = result.get();
+                if (r instanceof PostconditionResult.Judged judged) {
+                    r = new PostconditionResult.Judged(judged.description(), judged.required(),
+                            judged.finding(), index);
+                }
                 results.add(r);
                 standing.add(r);
-            });
+            }
         }
         int budget = optionalSlack.map(slack -> slack.resolve(standing.optionalApplicable))
                 .orElse(0);

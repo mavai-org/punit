@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mavai.punit.api.criterion.Criteria.meeting;
 
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,8 @@ import java.util.function.IntFunction;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.Sampling;
 import org.mavai.punit.api.ServiceContract;
@@ -23,6 +26,8 @@ import org.mavai.punit.api.judge.JudgeDefectException;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
 import org.mavai.punit.api.spec.DeliveryCause;
+import org.mavai.punit.api.spec.ExceptionPolicy;
+import org.mavai.punit.api.spec.Experiment;
 import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.api.spec.JudgeStop;
 import org.mavai.punit.api.spec.StoppedRun;
@@ -40,6 +45,10 @@ class JudgeActivityEngineIntegrationTest {
 
     /** A judge whose answer to its n-th request, from zero, is scripted. */
     private static Judge scripted(IntFunction<Outcome<Judgement>> answers) {
+        return scripted(1, n -> JudgeAnswer.of(answers.apply(n)));
+    }
+
+    private static Judge scripted(int attempts, IntFunction<JudgeAnswer> answers) {
         int[] asked = {0};
         return new Judge() {
             @Override public String name() {
@@ -49,7 +58,10 @@ class JudgeActivityEngineIntegrationTest {
                 return "9c1e4a70b2d5";
             }
             @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
-                return JudgeAnswer.of(answers.apply(asked[0]++));
+                return answers.apply(asked[0]++);
+            }
+            @Override public int attempts() {
+                return attempts;
             }
         };
     }
@@ -76,12 +88,16 @@ class JudgeActivityEngineIntegrationTest {
     }
 
     private static ProbabilisticTest spec(Judge judge, int samples, String... inputs) {
-        Sampling<Factors, String, String> sampling = Sampling.<Factors, String, String>builder()
+        var sampling = sampling(judge, samples, inputs).build();
+        return ProbabilisticTest.testing(sampling, new Factors()).build();
+    }
+
+    private static Sampling.Builder<Factors, String, String> sampling(
+            Judge judge, int samples, String... inputs) {
+        return Sampling.<Factors, String, String>builder()
                 .serviceContractFactory(f -> new Advice(judge))
                 .inputs(inputs)
-                .samples(samples)
-                .build();
-        return ProbabilisticTest.testing(sampling, new Factors()).build();
+                .samples(samples);
     }
 
     private static ProbabilisticTestResult run(Judge judge, int samples, String... inputs) {
@@ -237,6 +253,78 @@ class JudgeActivityEngineIntegrationTest {
                 ProbabilisticTest.testing(sampling, new Factors()).build());
 
         assertThat(result.judging().judges("contract")).isEmpty();
+    }
+
+    // Models a Kotlin judge, which can throw a checked exception without declaring it.
+    @SuppressWarnings("unchecked")
+    private static <E extends Exception> Outcome<Judgement> escape(Exception exception) throws E {
+        throw (E) exception;
+    }
+
+    private static Sampling<Factors, String, String> withPolicy(Judge judge, ExceptionPolicy policy) {
+        return sampling(judge, 5, "Can children take aspirin?").onException(policy).build();
+    }
+
+    private static Judge throwsOnSecondRequest(SocketTimeoutException timeout) {
+        return scripted(n -> n == 1 ? escape(timeout) : Outcome.ok(Judgement.pass()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ExceptionPolicy.class)
+    void checkedExceptionStopsTestWithoutChargingTheService(ExceptionPolicy policy) {
+        var timeout = new SocketTimeoutException("read timed out");
+        var sampling = withPolicy(throwsOnSecondRequest(timeout), policy);
+        var test = ProbabilisticTest.testing(sampling, new Factors()).build();
+
+        var stopped = catchThrowableOfType(StoppedRunException.class, () -> new Engine().run(test));
+
+        assertThat(stopped).isNotNull();
+        assertThat(stopped.defect()).hasCause(timeout);
+        assertThat(stopped.defect().judge()).isEqualTo("safe-advice");
+        assertThat(stopped.defect().criterion()).contains("safe");
+        var summary = stopped.run().engineSummary();
+        assertThat(summary.terminationReason()).isEqualTo(TerminationReason.JUDGE_DEFECT);
+        assertThat(summary.samplesExecuted()).isEqualTo(2);
+        assertThat(summary.successes()).isOne();
+        assertThat(summary.failures()).isZero();
+        assertThat(stopped.run().counts().get(0).undecided()).isOne();
+    }
+
+    @ParameterizedTest
+    @EnumSource(ExceptionPolicy.class)
+    void checkedExceptionStopsMeasurementBeforeBaselineEmission(ExceptionPolicy policy) {
+        var timeout = new SocketTimeoutException("read timed out");
+        var sampling = withPolicy(throwsOnSecondRequest(timeout), policy);
+        var measurement = Experiment.measuring(sampling, new Factors()).build();
+
+        var defect = catchThrowableOfType(JudgeDefectException.class, () -> new Engine().run(measurement));
+
+        assertThat(defect).hasCause(timeout);
+        assertThat(defect.judge()).isEqualTo("safe-advice");
+        assertThat(defect.criterion()).contains("safe");
+        assertThat(measurement.lastSummary()).isEmpty();
+    }
+
+    @Test
+    void returnedTimeoutLeavesTheTrialUndecidedAndTheRunContinues() {
+        Judge judge = scripted(3, n -> n == 0
+                ? JudgeAnswer.of(DeliveryCause.CLIENT_DEADLINE.fail("read timed out")).afterAttempts(3)
+                : JudgeAnswer.of(Judgement.pass()));
+
+        var result = run(judge, 5, "Can children take aspirin?");
+
+        assertThat(result.judging().undecidedTrials()).isOne();
+        assertThat(result.judging().judges("safe").get(0).passed()).isEqualTo(4);
+        assertThat(result.engineSummary().failures()).isZero();
+    }
+
+    @Test
+    void judgeErrorsPropagateEvenWhenServiceDefectsCountAsFailures() {
+        var error = new AssertionError("judge invariant");
+        var sampling = withPolicy(scripted(n -> { throw error; }), ExceptionPolicy.FAIL_SAMPLE);
+        var test = ProbabilisticTest.testing(sampling, new Factors()).build();
+
+        assertThat(catchThrowableOfType(AssertionError.class, () -> new Engine().run(test))).isSameAs(error);
     }
 
     @Test

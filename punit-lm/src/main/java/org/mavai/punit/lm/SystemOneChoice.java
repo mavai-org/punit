@@ -21,11 +21,20 @@ final class SystemOneChoice {
     private SystemOneChoice() {}
 
     static LmReply decode(String raw, String model, String name, Set<String> labels) {
+        return decode(raw, model, name, labels, null, null);
+    }
+
+    static LmReply decode(String raw, String model, String name, Set<String> labels, String judge, String revision) {
         JsonNode body;
         try {
             body = EXACT.readTree(raw);
         } catch (JsonProcessingException e) {
             throw invalid("malformed JSON");
+        }
+        if (judge != null && body != null && ((body.has("model") && !model.equals(body.path("model").textValue()))
+                || (revision != null && body.has("revision") && !revision.equals(body.path("revision").textValue())))) {
+            throw new org.mavai.punit.api.judge.JudgeDefectException(
+                    judge, "returned model or revision disagrees with its binding", null);
         }
         if (body == null || !model.equals(body.path("model").textValue())) {
             throw invalid("model revision");
@@ -68,6 +77,18 @@ final class SystemOneChoice {
         JsonNode usage = body.path("usage");
         return LmReply.of(Json.write(result), tokens(usage.path("input_tokens")),
                 tokens(usage.path("output_tokens")));
+    }
+
+    static org.mavai.punit.api.judge.Judgement.Choice judgement(String canonical, String question) {
+        try {
+            JsonNode row = EXACT.readTree(canonical).path("answers").path(question);
+            String status = row.path("status").textValue();
+            String label = row.path("label").textValue();
+            return new org.mavai.punit.api.judge.Judgement.Choice(status, label,
+                    label == null ? null : probability(row.path("probabilities").path(label)));
+        } catch (JsonProcessingException invalid) {
+            throw invalid("canonical choice");
+        }
     }
 
     private static BigDecimal probability(JsonNode node) {

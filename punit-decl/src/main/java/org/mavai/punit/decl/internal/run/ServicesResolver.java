@@ -103,12 +103,13 @@ final class ServicesResolver {
      */
     void requireExchangesFit(String serviceName,
             List<InputDeclaration> inputs) {
-        boolean judge = lookup(serviceName) instanceof ConfiguredJudge;
+        ConfiguredService service = lookup(serviceName);
+        boolean judge = service instanceof ConfiguredJudge;
         int index = 0;
         for (InputDeclaration input : inputs) {
             index++;
             boolean named = input.value() instanceof JudgedExchange;
-            if (judge && !named) {
+            if (service instanceof ConfiguredJudge configuredJudge && !configuredJudge.acceptsTextState() && !named) {
                 throw new ContractConfigurationException("service '" + serviceName
                         + "' is a judge: input " + index + " must name what the judge is "
                         + "sent, as an entry with `input:`, `response:` and an optional "

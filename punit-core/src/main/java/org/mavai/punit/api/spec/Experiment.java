@@ -581,7 +581,7 @@ public final class Experiment implements Spec {
                     score,
                     summary.failuresByPostcondition(),
                     flattenExemplars(summary.failuresByPostcondition()),
-                    summary.successes(),
+                    summary.passedTrials(),
                     summary.failures(),
                     summary.total()));
             iterationSummaries.add(summary);

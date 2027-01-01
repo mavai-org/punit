@@ -107,7 +107,8 @@ final class TrialChecks {
             answered = judge.judge(request, tracker);
         } catch (JudgeDefectException stated) {
             throw stated;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
+            // JVM languages such as Kotlin can let checked exceptions escape Judge.judge.
             throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
         }
         if (answered == null) {
@@ -126,7 +127,9 @@ final class TrialChecks {
         };
         return new PostconditionResult.Judged(description, required,
                 new JudgeFinding(judge.name(), ending, answered.attempts(),
-                        answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens()));
+                        answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens(),
+                        answered.choice().orElse(null),
+                        answered.usage().orElse(null)));
     }
 
     /** The result of a judged check for a trial in which the judge was not asked. */
