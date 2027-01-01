@@ -107,7 +107,8 @@ final class TrialChecks {
             answered = judge.judge(request, tracker);
         } catch (JudgeDefectException stated) {
             throw stated;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
+            // JVM languages such as Kotlin can let checked exceptions escape Judge.judge.
             throw new JudgeDefectException(judge.name(), "threw while judging: " + e, e);
         }
         if (answered == null) {
