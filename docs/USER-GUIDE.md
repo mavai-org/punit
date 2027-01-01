@@ -2515,7 +2515,8 @@ to the published **mavai verdict schema**:
 
 - Namespace: `http://mavai.org/verdict/1.0`
 - Root: `<verdict-record>`
-- PUnit writes verdict-1.12 records or verdict-1.15 when reporting choice evidence.
+- PUnit writes verdict-1.16 when service coverage is available. Without coverage,
+  it writes verdict-1.15 for choice evidence and verdict-1.12 otherwise.
   The bundled `verdict-1.x.xsd` revisions come from published mavai schema releases.
 
 **Service delivery counts.** For each criterion, `CriterionRow.serviceDelivery()`
@@ -2526,11 +2527,11 @@ appears in both rows, so summing the rows would count it twice.
 A judge outage belongs to the judge's own breakdown. These diagnostics
 do not change the scoring rule.
 
-The reader accepts candidate verdict-1.16 records with a
+Verdict-1.16 records include a
 `service-delivery` block on each criterion. An empty block means zero
 undelivered service calls. Older records lack coverage and return an
-empty optional. The default XML writer retains the released formats
-until compatible readers are distributed.
+empty optional. Use mavai 0.30.0 or later to render these records and
+baseltest 0.33.0 or later to read them in Python.
 
 The schema covers identity, verdict, criterion results with their
 versioned decision rules, the methodology version, the latency

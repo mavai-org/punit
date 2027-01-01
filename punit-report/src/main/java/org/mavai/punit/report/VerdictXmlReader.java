@@ -52,7 +52,7 @@ import org.w3c.dom.NodeList;
  * to the punit verdict model. PUnit-specific fields not present in the verdict-XML standard
  * (pacing, environment, expiration, correlation ID) receive default values.
  *
- * <p>Records punit writes are verdict-1.12; 1.11, 1.10 and 1.8 records
+ * <p>PUnit writes verdict-1.16 with service coverage, 1.15 for choice alone, otherwise 1.12; 1.11, 1.10 and 1.8 records
  * read unchanged, each revision being additive over the one before (1.10
  * names the two SMOKE decision rules; 1.11 states a criterion's mode, a
  * row without one being inferential; 1.12 states a criterion's undecided

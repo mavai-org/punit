@@ -27,6 +27,7 @@ import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeAnswer;
 import org.mavai.punit.api.judge.JudgeRequest;
 import org.mavai.punit.api.judge.Judgement;
+import org.mavai.punit.api.judge.JudgementEvidence;
 import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.ExceptionPolicy;
 import org.mavai.punit.api.spec.ProbabilisticTest;
@@ -99,16 +100,12 @@ class ServiceDeliveryXmlTest {
     }
 
     @Test
-    void serviceAndChoiceEvidenceRoundTripWithoutChangingTheReleasedWriter() throws Exception {
+    void serviceAndChoiceEvidenceRoundTripThroughTheProductionWriter() throws Exception {
         for (boolean mixed : List.of(true, false)) {
             var verdict = run(mixed);
             var expected = mixed ? Map.of(DeliveryCause.CLIENT_DEADLINE, 2, DeliveryCause.SERVER_ERROR, 1)
                     : Map.<DeliveryCause, Integer>of();
-            String legacy = write(verdict, new VerdictXmlWriter());
-            assertThat(legacy).contains("version=\"1.15\"").doesNotContain("service-delivery");
-            assertThat(read(legacy).perCriterion().orElseThrow().criteria())
-                    .allSatisfy(row -> assertThat(row.serviceDelivery()).isEmpty());
-            var writer = new VerdictXmlWriter(true);
+            var writer = new VerdictXmlWriter();
             String xml = write(verdict, writer);
             assertThat(xml).contains("version=\"1.16\"", "<choice-check", "rate-limited", "<service-delivery");
             var dir = Files.createDirectories(Path.of("build/service-delivery"));
@@ -126,6 +123,38 @@ class ServiceDeliveryXmlTest {
             var judged = rows.stream().filter(r -> r.criterionId().equals("agrees")).findFirst().orElseThrow();
             assertThat(judged.judges().getFirst().undeliveredByCause()).isEqualTo(Map.of(DeliveryCause.RATE_LIMITED, 1));
             assertThat(write(parsed, writer)).isEqualTo(xml);
+        }
+    }
+
+    @Test
+    void captureAndSinkFailurePreserveServiceCountsAndVerdict() throws Exception {
+        var control = run(true);
+        var policy = JudgementEvidence.Policy.metadataOnly();
+        var capture = new JudgementEvidence(policy, event -> {});
+        var captured = capture.get(() -> run(true));
+        assertThat(capture.result().complete()).isTrue();
+        assertThat(capture.result().summary().requests()).isEqualTo(56);
+        assertThat(capture.result().summary().terminalSites()).isEqualTo(60);
+
+        var broken = new JudgementEvidence(policy, event -> { throw new IllegalStateException("sink"); });
+        var recovered = broken.get(() -> run(true));
+        assertThat(broken.result().status()).isEqualTo(JudgementEvidence.Status.SINK_FAILED);
+        for (var actual : List.of(captured, recovered)) {
+            assertThat(actual.decision()).isEqualTo(control.decision());
+            assertThat(actual.perCriterion()).isEqualTo(control.perCriterion());
+            var xml = write(actual, new VerdictXmlWriter());
+            assertThat(read(xml).perCriterion()).isEqualTo(read(write(control, new VerdictXmlWriter())).perCriterion());
+        }
+    }
+
+    @Test
+    void historicalChoiceRecordKeepsItsVersionAndUnknownCoverage() throws Exception {
+        try (var input = getClass().getResourceAsStream("/published-interchange/verdict-1.15-museum-choice.xml")) {
+            var verdict = new VerdictXmlReader().read(input);
+            assertThat(verdict.perCriterion().orElseThrow().criteria()).isNotEmpty()
+                    .allSatisfy(row -> assertThat(row.serviceDelivery()).isEmpty());
+            assertThat(write(verdict, new VerdictXmlWriter()))
+                    .contains("version=\"1.15\"", "<choice-check").doesNotContain("service-delivery");
         }
     }
 
@@ -151,7 +180,7 @@ class ServiceDeliveryXmlTest {
     @Test
     void stoppedRunOnlyCountsExhaustedServiceTrialsBeforeJudgeDefect() throws Exception {
         var stopped = run(true, true, true, true);
-        String xml = write(stopped, new VerdictXmlWriter(true));
+        String xml = write(stopped, new VerdictXmlWriter());
         var verdict = read(xml);
         assertThat(verdict.stoppedOnJudgeDefect()).isTrue();
         assertThat(verdict.perCriterion().orElseThrow().criteria()).hasSize(2).allSatisfy(row -> {
@@ -162,7 +191,7 @@ class ServiceDeliveryXmlTest {
 
     @Test
     void rejectsInvalidCountsAndMissingCoverage() throws Exception {
-        String xml = write(run(true), new VerdictXmlWriter(true));
+        String xml = write(run(true), new VerdictXmlWriter());
         String item = "<undelivered cause=\"client-deadline\" count=\"2\"/>";
         assertThat(xml).contains(item);
         assertThatThrownBy(() -> read(xml.replace("version=\"1.16\"", "version=\"1.15\"")))

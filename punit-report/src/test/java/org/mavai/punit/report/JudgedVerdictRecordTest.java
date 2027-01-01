@@ -55,14 +55,14 @@ import org.w3c.dom.NodeList;
 /**
  * Records of judged criteria. Scripted runs go through the engine, the
  * verdict adapter and {@link VerdictXmlWriter}; each record validates
- * against the bundled verdict-1.12 schema and states the criterion row
+ * against the bundled verdict-1.16 schema and states the criterion row
  * and the judge's counts of the family's worked example of the same
  * situation. The worked examples are copies, under
  * {@code verdict-1.12-examples}, of the ones mavai-R carries beside the
  * schema; they move to the fetched release's copies once the pinned
  * release publishes them.
  */
-@DisplayName("verdict-1.12 records of judged criteria")
+@DisplayName("Verdict records of judged criteria")
 class JudgedVerdictRecordTest {
 
     /** The XML sink is discovered once per JVM and keeps the report
@@ -174,7 +174,7 @@ class JudgedVerdictRecordTest {
         String rewritten = written(new VerdictXmlReader().read(new ByteArrayInputStream(
                 xml.getBytes(StandardCharsets.UTF_8))));
         for (String document : List.of(xml, rewritten)) {
-            validate(document, "1.15");
+            validate(document, "1.16");
             Element group = first(parse(document), "choice-check");
             assertThat(group.getAttribute("total")).isEqualTo("200");
             assertThat(group.getAttribute("check-index")).isEqualTo("0");
@@ -435,9 +435,9 @@ class JudgedVerdictRecordTest {
 
     /** Valid as written, and valid again once read and re-written. */
     private void assertRoundTrips(String xml) throws Exception {
-        validate(xml);
+        validate(xml, "1.16");
         validate(written(new VerdictXmlReader().read(
-                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))));
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))), "1.16");
     }
 
     private void validate(String xml) throws Exception {

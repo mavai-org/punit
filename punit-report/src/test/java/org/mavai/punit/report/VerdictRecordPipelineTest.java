@@ -54,15 +54,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * verdict-1.12 records through the full production pipeline
+ * Verdict records through the full production pipeline
  * ({@code PUnit.testing(...)} → verdict adapter → XML sink), each
- * validated against the verdict-1.12 schema and round-tripped
+ * validated against their published schema and round-tripped
  * through {@link VerdictXmlReader} and {@link VerdictXmlWriter}: a
  * typical single-criterion record, a two-criterion record, a record
  * whose latency constraint is saturated, and refused records. The
  * published worked examples are read and re-written the same way.
  */
-@DisplayName("verdict-1.12 records through the production pipeline")
+@DisplayName("Verdict records through the production pipeline")
 @TestMethodOrder(OrderAnnotation.class)
 class VerdictRecordPipelineTest {
 
@@ -640,8 +640,9 @@ class VerdictRecordPipelineTest {
 
     private void validate(String xml) throws Exception {
         SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
+        String version = xml.contains("<service-delivery") ? "1.16" : "1.12";
         try (InputStream xsd = getClass().getResourceAsStream(
-                "/org/mavai/punit/report/verdict-1.12.xsd")) {
+                "/org/mavai/punit/report/verdict-" + version + ".xsd")) {
             Schema schema = factory.newSchema(new StreamSource(xsd));
             schema.newValidator().validate(new StreamSource(
                     new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));

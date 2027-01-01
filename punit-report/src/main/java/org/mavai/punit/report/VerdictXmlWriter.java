@@ -29,7 +29,7 @@ import org.mavai.punit.verdict.TerminationReason;
  * interchange format.
  *
  * <p>The output conforms to the {@code http://mavai.org/verdict/1.0}
- * namespace and the bundled family schema (1.15 for choice evidence, otherwise 1.12) in this
+ * namespace and the bundled family schema (1.16 for service coverage, 1.15 for choice alone, otherwise 1.12) in this
  * module: every record states the methodology whose decision rules
  * produced it, the versioned rule on every criterion row and latency
  * evaluation, each dimension's verdict and whether it was enforced or
@@ -75,18 +75,6 @@ public final class VerdictXmlWriter {
     static final String NAMESPACE = "http://mavai.org/verdict/1.0";
     static final String VERSION = "1.12";
     static final String DELIVERY_VERSION = "1.16";
-    private final boolean includeServiceDelivery;
-
-    /** Emits the versions supported by the released report reader. */
-    public VerdictXmlWriter() {
-        this(false);
-    }
-
-    // Exercise the candidate schema before the compatible renderer is distributed.
-    VerdictXmlWriter(boolean includeServiceDelivery) {
-        this.includeServiceDelivery = includeServiceDelivery;
-    }
-
     private static final XMLOutputFactory OUTPUT_FACTORY = XMLOutputFactory.newFactory();
 
     /**
@@ -273,7 +261,7 @@ public final class VerdictXmlWriter {
     }
 
     private boolean hasDeliveryCoverage(PerCriterionStructure pc) {
-        return includeServiceDelivery && pc.criteria().stream().anyMatch(row -> row.serviceDelivery().isPresent());
+        return pc.criteria().stream().anyMatch(row -> row.serviceDelivery().isPresent());
     }
 
     private void writePerCriterion(XMLStreamWriter w, ProbabilisticTestVerdict v)
