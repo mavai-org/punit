@@ -20,6 +20,7 @@ import org.mavai.punit.api.spec.FactorsStepper;
 import org.mavai.punit.api.spec.NextFactor;
 import org.mavai.punit.decl.BindingFactory;
 import org.mavai.punit.decl.Stepper;
+import org.mavai.punit.internal.reporting.VerdictSinkBus;
 import org.mavai.punit.lm.mockserver.MockLmServer;
 import org.mavai.punit.runtime.PUnit;
 
@@ -166,6 +167,8 @@ class MuseumDecisionJudgeTest {
                     "punit.report.dir", records.resolve("verdict").toString()).entrySet()) {
                 previous.put(property.getKey(), System.setProperty(property.getKey(), property.getValue()));
             }
+            // Bind the lazy XML sink to this test’s report directory, regardless of test order.
+            VerdictSinkBus.reset();
             PUnit.declared("qualify-reference-checker").bindings(Desk.class).services(servicePath).samples(2).measure();
             var golden = oracle("requests");
             var packets = server.requests(MODEL);
@@ -202,6 +205,7 @@ class MuseumDecisionJudgeTest {
                     .bindings(Desk.class).services(servicePath).samples(10).assertPasses());
             assertTrue(server.requests(MODEL).size() > 34);
         } finally {
+            VerdictSinkBus.reset();
             Desk.tickets = List.of();
             previous.forEach((key, value) -> { if (value == null) System.clearProperty(key); else System.setProperty(key,value); });
         }
