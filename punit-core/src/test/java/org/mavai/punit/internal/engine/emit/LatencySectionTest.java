@@ -6,7 +6,15 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
+import org.mavai.outcome.Outcome;
+import org.mavai.punit.api.Contract;
 import org.mavai.punit.api.LatencyResult;
+import org.mavai.punit.api.ServiceContractOutcome;
+import org.mavai.punit.api.TokenTracker;
+import org.mavai.punit.api.criterion.Criteria;
+import org.mavai.punit.api.spec.SampleSummary;
+import org.mavai.punit.api.spec.TerminationReason;
+import org.mavai.punit.api.spec.Trial;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +32,31 @@ import org.junit.jupiter.api.Test;
  */
 @DisplayName("LatencySection — block shape, indicator triple, zero-passing edge case")
 class LatencySectionTest {
+
+    @Test
+    void nativeAndImportedPercentilesUseTheSamePrecisionAsTheirSamples() {
+        Duration quarter = Duration.ofNanos(250_000);
+        var points = new LatencyResult(quarter, quarter, quarter, quarter, 100);
+        Contract<String, String> echo = new Contract<>() {
+            @Override public Outcome<String> invoke(String input, TokenTracker tracker) { return Outcome.ok(input); }
+            @Override public Criteria<String> criteria() { return Criteria.meeting().<String>zeroFailures(); }
+        };
+        var outcome = new ServiceContractOutcome<>(Outcome.ok("ok"), echo, java.util.List.of(), 0L, quarter);
+        var trial = new Trial<>("ok", outcome, quarter);
+        var summary = new SampleSummary<String>(java.util.Collections.nCopies(100, outcome), quarter.multipliedBy(100),
+                100, 0, 0L, 0, points, TerminationReason.COMPLETED, java.util.Collections.nCopies(100, trial),
+                Map.of(), points, java.util.List.of());
+        var nativeBlock = LatencySection.blockFor(summary).orElseThrow();
+        double[] samples = new double[100];
+        java.util.Arrays.fill(samples, 0.25);
+        var imported = LatencySection.blockFor(points, samples, 100, 100).orElseThrow();
+        for (String key : java.util.List.of("p50Ms", "p90Ms", "p95Ms", "p99Ms")) {
+            assertThat(nativeBlock).containsEntry(key, 0L);
+            assertThat(imported).containsEntry(key, 0.25);
+        }
+        assertThat(nativeBlock.get("sortedPassingLatenciesMs")).isEqualTo(java.util.Collections.nCopies(100, 0L));
+        assertThat(imported.get("sortedPassingLatenciesMs")).isEqualTo(java.util.Collections.nCopies(100, 0.25));
+    }
 
     @Test
     @DisplayName("Returns empty Optional when no samples passed")

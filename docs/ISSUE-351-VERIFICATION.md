@@ -66,6 +66,11 @@ with one 0.25 ms sample. Against a constant 0.25 ms baseline, 0.25 ms passes
 and 0.251 ms fails. Neither the observations nor the threshold are rounded
 before the comparison.
 
+A deterministic emission regression passes 100 successful 0.25 ms trials
+through the native MEASURE latency builder. It checks that percentiles and
+the sorted vector use the same whole-millisecond scale. A second control
+uses the imported double vector and preserves 0.25 ms in both places.
+
 ## Offline replay
 
 With the Gradle dependencies and release ZIPs cached, set
@@ -83,7 +88,7 @@ mkdir -p "$MAVAI_DECISION_RECORDS"
   --tests '*MuseumDecisionJudgeTest*' --rerun-tasks
 ```
 
-All 2,985 tests passed with none skipped (2,062 core, 492 declaration,
+All 2,986 tests passed with none skipped (2,063 core, 492 declaration,
 170 report, 260 LM unit, one museum mock test). Only scripted and local
 mock services were used.
 

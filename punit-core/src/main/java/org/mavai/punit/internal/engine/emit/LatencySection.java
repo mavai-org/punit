@@ -1,8 +1,10 @@
 package org.mavai.punit.internal.engine.emit;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.spec.SampleSummary;
@@ -99,7 +101,7 @@ public final class LatencySection {
     /** Overload taking pre-sorted passing latencies. */
     public static Optional<Map<String, Object>> blockFor(
             LatencyResult percentiles, double[] sorted, int contributingSamples, int totalSamples) {
-        return blockFor(percentiles, contributingSamples, totalSamples).map(block -> {
+        return blockFor(percentiles, contributingSamples, totalSamples, LatencySection::milliseconds).map(block -> {
             block.put("sortedPassingLatenciesMs", java.util.Arrays.stream(sorted)
                     .mapToObj(LatencySection::milliseconds).toList());
             return block;
@@ -111,7 +113,7 @@ public final class LatencySection {
         return value;
     }
 
-    private static Number milliseconds(java.time.Duration duration) {
+    private static Number milliseconds(Duration duration) {
         if (duration.getNano() % 1_000_000 == 0) return duration.toMillis();
         return duration.getSeconds() * 1000.0 + duration.getNano() / 1_000_000.0;
     }
@@ -137,6 +139,13 @@ public final class LatencySection {
      */
     public static Optional<Map<String, Object>> blockFor(
             LatencyResult passingPercentiles, int contributingSamples, int totalSamples) {
+        // Native trials are recorded in whole milliseconds. Their percentiles use the same scale.
+        return blockFor(passingPercentiles, contributingSamples, totalSamples, Duration::toMillis);
+    }
+
+    private static Optional<Map<String, Object>> blockFor(
+            LatencyResult passingPercentiles, int contributingSamples, int totalSamples,
+            Function<Duration, Number> encode) {
         if (contributingSamples == 0) {
             return Optional.empty();
         }
@@ -149,16 +158,16 @@ public final class LatencySection {
         // p95 / p99). The artefact carries only the percentiles that
         // can be estimated reliably.
         if (isPercentileEmittable("p50", contributingSamples)) {
-            block.put("p50Ms", milliseconds(passingPercentiles.p50()));
+            block.put("p50Ms", encode.apply(passingPercentiles.p50()));
         }
         if (isPercentileEmittable("p90", contributingSamples)) {
-            block.put("p90Ms", milliseconds(passingPercentiles.p90()));
+            block.put("p90Ms", encode.apply(passingPercentiles.p90()));
         }
         if (isPercentileEmittable("p95", contributingSamples)) {
-            block.put("p95Ms", milliseconds(passingPercentiles.p95()));
+            block.put("p95Ms", encode.apply(passingPercentiles.p95()));
         }
         if (isPercentileEmittable("p99", contributingSamples)) {
-            block.put("p99Ms", milliseconds(passingPercentiles.p99()));
+            block.put("p99Ms", encode.apply(passingPercentiles.p99()));
         }
         return Optional.of(block);
     }
