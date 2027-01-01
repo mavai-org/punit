@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] — 2027-01-01
+
+Declare a System One model as a criterion judge. Each selected verdict or undecided cause contributes one observation, with bounded evidence in all four run modes.
+
 ## [0.19.0] - 2026-12-31
 
 Declare a decision model in YAML and measure per-occurrence shopping intent outcomes through the System One adapter in punit-lm.
