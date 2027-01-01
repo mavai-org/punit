@@ -409,8 +409,30 @@ public final class DeclaredRun implements Declared {
             return covariateFeed;
         }
         Map<String, String> merged = new LinkedHashMap<>(covariateFeed);
-        merged.putAll(judges.covariates());
+        mergeJudges(merged, judges);
         return merged;
+    }
+
+    private static int logicalSlot(ContractDeclaration declaration, int index) {
+        // CriteriaCompiler flattens sparse expectations across all occurrences.
+        if (declaration.criteria().size() != 1) return index;
+        int global = declaration.criteria().getFirst().forms().size();
+        if (index < global) return index;
+        int offset = index - global;
+        for (var input : declaration.inputs()) {
+            if (offset < input.expected().size()) return global + offset;
+            offset -= input.expected().size();
+        }
+        return index;
+    }
+
+    private static void mergeJudges(Map<String, String> values, JudgeResolver judges) {
+        judges.covariates().forEach((key, value) -> {
+            String previous = values.putIfAbsent(key, value);
+            if (previous != null && !previous.equals(value)) {
+                throw new ContractConfigurationException("Conflicting fingerprint for " + key);
+            }
+        });
     }
 
     private ServiceContract<Map<String, Object>, Object, String> exploreContract(
@@ -461,6 +483,14 @@ public final class DeclaredRun implements Declared {
             @Override
             public Outcome<String> invoke(Object input, TokenTracker tracker) {
                 return point.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
+            }
+
+            @Override
+            public String baselineService() { return declaration.service(); }
+
+            @Override
+            public int baselineSlot(int index) {
+                return logicalSlot(declaration, index);
             }
 
             @Override
@@ -627,7 +657,7 @@ public final class DeclaredRun implements Declared {
         }
         covariates.putAll(covariateFeed);
         // Each judge the contract uses is part of the run's identity.
-        covariates.putAll(judges.covariates());
+        mergeJudges(covariates, judges);
         AssessmentIdentity.add(declaration, covariates);
         ServiceContract<NoFactors, Object, String> contract = new ServiceContract<>() {
             @Override
@@ -653,6 +683,14 @@ public final class DeclaredRun implements Declared {
                     return defined.invoke(InputOccurrence.serviceValue(input), tracker::recordTokens);
                 }
                 return invoker.invoke(InputOccurrence.serviceValue(input));
+            }
+
+            @Override
+            public String baselineService() { return declaration.service(); }
+
+            @Override
+            public int baselineSlot(int index) {
+                return logicalSlot(declaration, index);
             }
 
             @Override

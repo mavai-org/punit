@@ -73,9 +73,7 @@ class MeasureNormativeJudgementTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> criterionRow(String yaml, String criterionId) {
         Map<String, Object> root = new Yaml().load(yaml);
-        Map<String, Object> stats = (Map<String, Object>) root.get("statistics");
-        Map<String, Object> passRate = (Map<String, Object>) stats.get("bernoulli-pass-rate");
-        Map<String, Object> criteria = (Map<String, Object>) passRate.get("criteria");
+        Map<String, Object> criteria = (Map<String, Object>) root.get("criteria");
         return (Map<String, Object>) criteria.get(criterionId);
     }
 
@@ -178,7 +176,7 @@ class MeasureNormativeJudgementTest {
                 .as("empirical criteria are never judged at experiment time — "
                         + "their bar does not exist until a baseline supplies it")
                 .doesNotContainKey("normativeJudgement")
-                .containsKeys("observedPassRate", "sampleCount");
+                .containsKeys("observedPassRate", "trials");
     }
 
     @Test

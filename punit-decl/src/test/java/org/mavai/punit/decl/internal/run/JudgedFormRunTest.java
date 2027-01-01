@@ -179,10 +179,28 @@ class JudgedFormRunTest {
                         """);
                 PUnit.declared("judged-pair").services(services).samples(100).measure();
                 PUnit.declared("judged-pair").services(services).samples(100).assertPasses();
+                if (System.getenv("PUNIT_BINDING_EXPORT") != null) {
+                    try (var files = java.nio.file.Files.list(directory)) {
+                        var baseline = files.filter(f -> !f.equals(services)).findFirst().orElseThrow();
+                        java.nio.file.Files.copy(baseline, java.nio.file.Path.of(System.getenv("PUNIT_BINDING_EXPORT"), "file.yaml"),
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+                int before = asked().size();
 
                 assertThatThrownBy(() -> org.mavai.punit.decl.internal.run.changed.ChangedAssessment
                         .swappedJudges().services(services).samples(100).assertPasses())
                         .hasMessageContaining("judge:mentions-aspirin");
+                assertThat(asked()).hasSize(before);
+
+                // A larger measurement with swapped sites cannot lift the original sample limit.
+                org.mavai.punit.decl.internal.run.changed.ChangedAssessment.swappedJudges()
+                        .services(services).samples(1000).measure();
+                int afterSwap = asked().size();
+                assertThatThrownBy(() -> PUnit.declared("judged-pair").services(services)
+                        .samples(101).assertPasses()).hasMessageContaining("TEST_LARGER_THAN_BASELINE");
+                assertThat(asked()).hasSize(afterSwap);
+                PUnit.declared("judged-pair").services(services).samples(100).assertPasses();
             } finally {
                 if (old == null) System.clearProperty("punit.baseline.dir");
                 else System.setProperty("punit.baseline.dir", old);

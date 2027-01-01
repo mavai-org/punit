@@ -20,7 +20,6 @@ import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.InputSupplier;
 import org.mavai.punit.api.LatencyResult;
 import org.mavai.punit.api.ServiceContract;
-import org.mavai.punit.api.covariate.Covariate;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.covariate.CovariateProfile;
@@ -40,10 +39,8 @@ import org.mavai.punit.api.spec.MeasuredBaseline;
 import org.mavai.punit.api.spec.NormativeJudgement;
 import org.mavai.punit.internal.engine.baseline.AssessmentBaseline;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.LatencyIndicator;
-import org.mavai.punit.internal.engine.covariate.CovariateResolver;
 import org.mavai.punit.internal.reporting.NormativeJudgementRenderer;
 import org.mavai.punit.statistics.NormativeJudgementEvaluator;
 import org.mavai.punit.statistics.StatisticalDefaults;
@@ -51,7 +48,7 @@ import org.mavai.punit.statistics.StatisticalDefaults;
 /**
  * Translates a completed MEASURE {@link Experiment} into a
  * {@link BaselineRecord} on disk, by way of the engine's
- * {@link BaselineWriter}.
+ * {@link AssessmentBaseline}.
  *
  * <p>Called from {@link PUnit.MeasureBuilder#run} after the engine
  * finishes its sampling loop. The record carries both
@@ -66,7 +63,7 @@ import org.mavai.punit.statistics.StatisticalDefaults;
  *       {@code spec.serviceContractFactory().apply(factors).id()}</li>
  *   <li>{@code factorsFingerprint} —
  *       {@link FactorsFingerprint#of(FactorBundle)}</li>
- *   <li>{@code inputsIdentity} — recomputed by content hash via
+ *   <li>{@code inputsIdentity} — captured from the configured
  *       {@link InputSupplier}, matching what a paired test's
  *       {@link InputSupplier} produces from the same input list</li>
  *   <li>{@code methodName} — the experiment's
@@ -182,13 +179,11 @@ public final class BaselineEmitter {
         }
         Configuration<FT, IT, OT> cfg = configs.next();
         FT factors = cfg.factors();
-        ServiceContract<FT, IT, OT> serviceContract = typed.serviceContractFactory().apply(factors);
-        String serviceContractId = serviceContract.id();
+        var identity = ((TypedSpec.Measurement) typed).identity();
+        String serviceContractId = identity.contractId();
         String factorsFingerprint = FactorsFingerprint.of(FactorBundle.of(factors));
-        var corpus = serviceContract.assessmentCorpus();
-        String inputsIdentity = corpus.map(ServiceContract.AssessmentCorpus::inputsIdentity)
-                .orElseGet(() -> InputSupplier.from(cfg::inputs).identity());
-
+        var corpus = identity.corpus();
+        String inputsIdentity = identity.inputs();
         SampleSummary<OT> summary = (SampleSummary<OT>) rawSummary;
         int total = summary.total();
         Map<String, BaselineStatistics> stats = new LinkedHashMap<>();
@@ -214,16 +209,8 @@ public final class BaselineEmitter {
         // identity. The service contract's declarations + custom resolvers
         // feed the resolver; the resulting profile is stamped into
         // the BaselineRecord and surfaces as a covariate-hash tail
-        // in the filename, plus a covariates: block in the YAML body.
-        List<Covariate> declarations = serviceContract.covariates();
-        CovariateProfile profile = declarations.isEmpty()
-                ? CovariateProfile.empty()
-                : CovariateResolver.defaults()
-                        .resolve(declarations, serviceContract.customCovariateResolvers());
-
-        // Descriptive latency: passing-only percentiles plus the
-        // population indicator. Empty when no samples passed;
-        // BaselineWriter omits the block entirely in that case.
+        // in the filename, plus a covariateProfile block in the YAML body.
+        CovariateProfile profile = identity.profile();
         LatencyResult passing = summary.passingLatencyResult();
         LatencyIndicator latencyIndicator = passing.sampleCount() == 0
                 ? LatencyIndicator.empty()
@@ -240,12 +227,11 @@ public final class BaselineEmitter {
                 profile,
                 latencyIndicator,
                 expiresInDays,
-                judgeNormativeCriteria(serviceContract, summary),
+                judgeNormativeCriteria(identity.criteria(), summary),
                 Optional.of(PostconditionStandings.from(
-                        summary, serviceContract.effectiveCriteria())));
-        String yaml = corpus.isPresent() || profile.get(AssessmentBaseline.COVARIATE).isPresent()
-                ? AssessmentBaseline.encode(record, cfg, summary, serviceContract.effectiveCriteria(), corpus)
-                : new BaselineWriter().toYaml(record);
+                        summary, identity.criteria())), identity.judgeBindings());
+        String yaml = AssessmentBaseline.encode(record, cfg, summary, identity.criteria(),
+                corpus, identity);
         sink.accept(record.filename(), yaml);
         return record;
     }
@@ -266,13 +252,12 @@ public final class BaselineEmitter {
      * and latency postures are likewise out of scope — the judgement
      * is defined over the stipulated pass-rate form only.
      */
-    private static <FT, IT, OT> List<NormativeJudgement> judgeNormativeCriteria(
-            ServiceContract<FT, IT, OT> serviceContract, SampleSummary<?> summary) {
+    private static List<NormativeJudgement> judgeNormativeCriteria(
+            List<? extends Criterion<?>> criteria, SampleSummary<?> summary) {
         Map<String, CriterionSampleCounts> countsByCriterionId =
                 countsByCriterionId(summary);
         List<NormativeJudgement> judgements = new ArrayList<>();
-        for (Criterion<OT> criterion
-                : serviceContract.effectiveCriteria()) {
+        for (Criterion<?> criterion : criteria) {
             judgeCriterion(criterion, countsByCriterionId)
                     .ifPresent(judgements::add);
         }

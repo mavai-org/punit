@@ -1,0 +1,150 @@
+package org.mavai.punit.internal.engine.baseline;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mavai.punit.api.FactorBundle;
+import org.mavai.punit.api.covariate.CovariateProfile;
+import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
+import org.mavai.punit.internal.util.HashUtils;
+import org.yaml.snakeyaml.Yaml;
+
+/** Replay the release's expected results through PUnit's real directory and explicit-file lookup. */
+@SuppressWarnings("unchecked")
+class JudgeBindingConformanceTest {
+    @TempDir Path temp;
+
+    private static String resource(String name) throws IOException {
+        try (var in = JudgeBindingConformanceTest.class.getResourceAsStream("/interchange/judge-bindings/" + name)) {
+            return new String(java.util.Objects.requireNonNull(in, name).readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static String source(String name) throws IOException {
+        return resource(name.equals("choice") ? "museum-choice.yaml" : "records/" + name + ".yaml");
+    }
+
+    private static Map<String, Object> map(Map<String, Object> root, String field) {
+        return (Map<String, Object>) root.get(field);
+    }
+
+    private static String signed(Map<String, Object> doc) {
+        doc.remove("contentFingerprint");
+        String body = BaselineWriter.yaml().dump(doc);
+        return body + "contentFingerprint: sha256:" + HashUtils.sha256(body) + "\n";
+    }
+
+    private static String candidate(String name) throws IOException {
+        String base = switch (name) {
+            case "differentAssessment", "differentRevision", "unresolved", "operational" -> "choice";
+            case "unknown", "unrelatedFuture" -> "file";
+            case "largeSwap" -> "javaSwap";
+            case "legacy" -> "empty";
+            default -> "java";
+        };
+        Map<String, Object> doc = new Yaml().load(source(base));
+        switch (name) {
+            case "brokenHint", "unrelatedBroken" -> { return "not: ["; }
+            case "nativeLegacy" -> { return "schemaVersion: punit-baseline-3\nuseCaseId: advice\n"; }
+            case "legacy" -> {
+                doc.put("schemaVersion", "mavai-baseline-1");
+                doc.remove("judgeBindings");
+            }
+            case "unrelatedFuture", "unknown" -> {
+                doc.put("schemaVersion", "future");
+                if (name.equals("unrelatedFuture")) doc.put("serviceContractId", "elsewhere");
+            }
+            case "listVersion" -> doc.put("schemaVersion", List.of());
+            case "mapVersion" -> doc.put("schemaVersion", Map.of());
+            case "tampered" -> { return source("java").replace("2027-01-01", "2027-01-02"); }
+            case "descriptive" -> doc.put("judgeBindings",
+                    Map.of("version", "check-judge/1", "ineligibleReason", "heterogeneous-site"));
+            case "differentAssessment" -> map(doc, "covariateProfile").put("mavai:assessment/1", "a".repeat(64));
+            case "differentRevision" -> map(map(doc, "decisionJudgeIdentity"), "reference-checker")
+                    .put("revision", "sha256:" + "b".repeat(64));
+            case "unresolved" -> map(doc, "decisionJudgeIdentity")
+                    .put("reference-checker", Map.of("state", "unresolved"));
+            case "operational" -> doc.put("factorRecord", Map.of("judge:reference-checker:pacing-ms", "1"));
+            case "largeSwap", "largeCompatible", "smallCompatible" -> {
+                int count = name.equals("smallCompatible") ? 1 : 1000;
+                map(doc, "execution").putAll(Map.of("samplesExecuted", count, "samplesPlanned", count));
+                map(map(doc, "criteria"), "advice").putAll(Map.of("successes", count, "trials", count,
+                        "wilsonLowerBound", count == 1 ? 0.2699 : 0.9962));
+            }
+            default -> { return source(name); }
+        }
+        return signed(doc);
+    }
+
+    private static BaselineIdentity identity(Map<String, Object> doc) {
+        var sites = new ArrayList<JudgeBindings.Site>();
+        var instruments = new LinkedHashMap<String, String>();
+        for (var row : (List<Map<String, Object>>) map(doc, "judgeBindings").get("sites")) {
+            var site = new JudgeBindings.Site((String) row.get("criterion"), (int) row.get("slot"),
+                    (boolean) row.get("optional"), (String) row.get("judge"), (String) row.get("fingerprint"));
+            sites.add(site);
+            instruments.put("judge:" + site.judge(), site.fingerprint());
+        }
+        var bindings = new JudgeBindings(sites, null, instruments,
+                (Map<String, Map<String, String>>) doc.getOrDefault("decisionJudgeIdentity", Map.of()));
+        return new BaselineIdentity((String) doc.get("serviceName"), (String) doc.get("inputsIdentity"),
+                bindings, CovariateProfile.of((Map<String, String>) doc.get("covariateProfile")), true);
+    }
+
+    @Test void selectionMatrix() throws IOException {
+        List<Map<String, Object>> cases = new Yaml().load(resource("selection.json"));
+        assertThat(cases).hasSize(28);
+        for (var example : cases) {
+            var directory = Files.createTempDirectory(temp, "case");
+            Map<String, Object> doc = new Yaml().load(source((String) example.get("current")));
+            var contract = (String) doc.get("serviceContractId");
+            var identity = identity(doc);
+            var paths = new LinkedHashMap<String, Path>();
+            for (String name : (List<String>) example.get("candidates")) {
+                String prefix = name.equals(example.get("hint")) ? contract + "." : "";
+                var file = directory.resolve(prefix + paths.size() + "-" + name + ".yaml");
+                paths.put(name, Files.writeString(file, candidate(name)));
+            }
+            Path lookup = Boolean.TRUE.equals(example.get("explicit")) ? paths.firstEntry().getValue() : directory;
+            var result = new BaselineResolver(lookup).forRun(identity).lookup(contract,
+                    FactorsFingerprint.of(FactorBundle.empty()), "bernoulli-pass-rate",
+                    PerCriterionPassRateStatistics.class, identity.profile(), List.of());
+            if (example.containsKey("select")) {
+                assertThat(result.sourceFile()).as(example.toString())
+                        .contains(paths.get(example.get("select")).getFileName().toString());
+                result.selected().orElseThrow().byCriterion().values().forEach(rate ->
+                        assertThat(rate.sampleCount()).isEqualTo(example.get("expectedSamples")));
+            } else {
+                assertThat(result.selected()).as(example.toString()).isEmpty();
+            }
+            if (example.containsKey("errors")) {
+                var errors = (List<String>) example.get("errors");
+                assertThat(result.notes()).as(example.toString()).hasSize(errors.size());
+                for (String error : errors) assertThat(result.notes()).anyMatch(note -> note.contains(error));
+            }
+        }
+    }
+
+    @Test void validHashCannotHideInconsistentAssignments() throws IOException {
+        for (String name : List.of("java", "file", "repeat", "choice")) {
+            Map<String, Object> doc = new Yaml().load(source(name));
+            var sites = (List<Object>) map(doc, "judgeBindings").get("sites");
+            sites.add(sites.getFirst());
+            assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("invalid-site");
+            sites.removeLast();
+            map(doc, "covariateProfile").put("judge:other", "unassigned");
+            assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("instrument-conflict");
+        }
+    }
+}

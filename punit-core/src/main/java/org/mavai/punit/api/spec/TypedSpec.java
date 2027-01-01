@@ -2,11 +2,15 @@ package org.mavai.punit.api.spec;
 
 import java.time.Duration;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Function;
 
 import org.mavai.punit.api.ServiceContract;
+import org.mavai.punit.api.criterion.Criterion;
+import org.mavai.punit.api.covariate.CovariateProfile;
 
 /**
  * Engine-facing strategy contract carrying the typed methods the
@@ -27,10 +31,26 @@ import org.mavai.punit.api.ServiceContract;
  */
 public interface TypedSpec<FT, IT, OT> {
 
+    /** Identity fixed at dispatch, shared with the subsequent measurement writer. */
+    record MeasurementIdentity(String contractId, String service, String inputs, CovariateProfile profile,
+            Optional<ServiceContract.AssessmentCorpus> corpus,
+            List<? extends Criterion<?>> criteria,
+            Map<String, Object> judgeBindings, Map<String, Map<String, String>> decisions) { }
+
+    interface Measurement {
+        void capture(MeasurementIdentity identity);
+        MeasurementIdentity identity();
+    }
+
     /** Whether a bound run consults the saved assessment to plan its sample size. */
     default boolean sizesFromAssessment() { return true; }
 
     Iterator<Configuration<FT, IT, OT>> configurations();
+
+    /** Preserve the input supplier’s identity, including custom canonical encodings. */
+    default String inputsIdentity(Configuration<FT, IT, OT> config) {
+        return org.mavai.punit.api.InputSupplier.from(config::inputs).identity();
+    }
 
     Function<FT, ServiceContract<FT, IT, OT>> serviceContractFactory();
 

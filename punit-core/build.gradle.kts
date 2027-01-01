@@ -186,7 +186,7 @@ val fetchInterchangeCases by tasks.registering {
                 "conformanceInterchangeDir does not resolve to a directory: $srcDir"
             }
             copy {
-                from(srcDir) { include("naming-*.yaml") }
+                from(srcDir) { include("naming-*.yaml", "judge-bindings/**", "mavai-baseline-2.schema.json") }
                 into(destDir)
             }
             logger.lifecycle("Using local mavai-R interchange cases: $srcDir")
@@ -208,7 +208,7 @@ val fetchInterchangeCases by tasks.registering {
             }
         }
         copy {
-            from(zipTree(cacheZip)) { include("naming-*.yaml") }
+            from(zipTree(cacheZip)) { include("naming-*.yaml", "judge-bindings/**", "mavai-baseline-2.schema.json") }
             into(destDir)
         }
         logger.lifecycle("Fetched mavai-R interchange cases: $tag")

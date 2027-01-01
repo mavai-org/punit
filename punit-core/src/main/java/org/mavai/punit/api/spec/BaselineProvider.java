@@ -42,6 +42,12 @@ import org.mavai.punit.api.covariate.CovariateProfile;
  */
 public interface BaselineProvider {
 
+    /** Bind the complete input list and resolved covariates before sizing or dispatch. */
+    default BaselineProvider forRun(org.mavai.punit.api.ServiceContract<?, ?, ?> contract, List<?> inputs,
+            String inputsIdentity, CovariateProfile profile) {
+        return forContract(contract);
+    }
+
     /** Restricts discovery to this declarative service and corpus, when supplied. */
     default BaselineProvider forContract(org.mavai.punit.api.ServiceContract<?, ?, ?> contract) {
         return this;

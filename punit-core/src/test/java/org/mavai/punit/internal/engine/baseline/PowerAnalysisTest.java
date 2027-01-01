@@ -69,11 +69,11 @@ class PowerAnalysisTest {
         String fingerprint = FactorsFingerprint.of(FactorBundle.of(FACTORS));
         BaselineRecord record = new BaselineRecord(
                 USE_CASE_ID, "measureBaseline", fingerprint,
-                "sha256:any", sampleCount, Instant.parse("2026-04-26T15:30:00Z"),
+                org.mavai.punit.api.InputSupplier.from(() -> List.of("a")).identity(), sampleCount, Instant.parse("2026-04-26T15:30:00Z"),
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", passRate, sampleCount)));
-        new BaselineWriter().write(record, dir);
+        UnjudgedFixture.write(record, dir);
         return dir;
     }
 
@@ -311,12 +311,12 @@ class PowerAnalysisTest {
         String fingerprint = FactorsFingerprint.of(FactorBundle.of(FACTORS));
         BaselineRecord record = new BaselineRecord(
                 COVARIATE_USE_CASE_ID, "measureBaseline", fingerprint,
-                "sha256:any", sampleCount, Instant.parse("2026-04-26T15:30:00Z"),
+                org.mavai.punit.api.InputSupplier.from(() -> List.of("a")).identity(), sampleCount, Instant.parse("2026-04-26T15:30:00Z"),
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", passRate, sampleCount)),
                 CovariateProfile.of(profileValues));
-        new BaselineWriter().write(record, dir);
+        UnjudgedFixture.write(record, dir);
     }
 
     @Test

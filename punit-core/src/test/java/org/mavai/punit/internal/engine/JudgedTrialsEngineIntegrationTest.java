@@ -247,10 +247,11 @@ class JudgedTrialsEngineIntegrationTest {
 
         org.mavai.punit.internal.runtime.BaselineEmitter.emit(spec, written::put);
 
-        assertThat(written.values()).singleElement().asString()
-                .contains("undecided: 3")
-                .contains("cannot-judge: 1")
-                .contains("judge-undelivered: 2");
+        assertThat(written).hasSize(1);
+        java.util.Map<String, Object> doc = new org.yaml.snakeyaml.Yaml().load(written.values().iterator().next());
+        var row = (java.util.Map<?, ?>) ((java.util.Map<?, ?>) doc.get("criteria")).get("default");
+        assertThat(row.get("undecided")).isEqualTo(3);
+        assertThat(row.get("undecidedByCause")).isEqualTo(java.util.Map.of("cannot-judge", 1, "judge-undelivered", 2));
     }
 
     @Test

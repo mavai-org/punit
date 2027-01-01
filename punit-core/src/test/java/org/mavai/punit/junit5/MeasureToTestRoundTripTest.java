@@ -17,7 +17,7 @@ import org.mavai.punit.api.spec.BaselineStatistics;
 import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.junit5.testsubjects.RoundTripSubjects;
 import org.mavai.punit.internal.engine.baseline.BaselineResolver;
@@ -127,7 +127,7 @@ class MeasureToTestRoundTripTest {
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", passRate, sampleCount)));
-        new BaselineWriter().write(record, dir);
+        UnjudgedFixture.write(record, dir);
     }
 
     private static Events run(Class<?> testClass) {

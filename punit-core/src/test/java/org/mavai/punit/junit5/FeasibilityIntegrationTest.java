@@ -15,7 +15,7 @@ import org.mavai.punit.api.spec.BaselineStatistics;
 import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.junit5.testsubjects.FeasibilitySubjects;
 import org.mavai.punit.internal.engine.baseline.BaselineResolver;
@@ -160,7 +160,7 @@ class FeasibilityIntegrationTest {
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", rate, sampleCount)));
-        new BaselineWriter().write(record, baselineDir);
+        UnjudgedFixture.write(record, baselineDir);
     }
 
     private static Events run(Class<?> testClass) {

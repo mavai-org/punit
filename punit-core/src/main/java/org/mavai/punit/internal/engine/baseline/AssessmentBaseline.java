@@ -10,6 +10,7 @@ import org.mavai.punit.api.ServiceContract;
 import org.mavai.punit.api.criterion.Criterion;
 import org.mavai.punit.api.criterion.CriterionPosture;
 import org.mavai.punit.api.spec.Configuration;
+import org.mavai.punit.api.spec.TypedSpec;
 import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
 import org.mavai.punit.api.spec.SampleSummary;
@@ -29,6 +30,8 @@ public final class AssessmentBaseline {
     public static final String FAMILY_FACTORS = "family";
     static final String VERSION = "mavai-baseline-1";
 
+    static final String V2 = "mavai-baseline-2";
+
     private AssessmentBaseline() { }
 
     static String filename(BaselineRecord record) {
@@ -42,6 +45,7 @@ public final class AssessmentBaseline {
             append(tuple, name);
             append(tuple, value);
         });
+        if (!record.judgeBindings().isEmpty()) append(tuple, json(record.judgeBindings()));
         return segment(record.serviceContractId()) + "." + segment(record.methodName())
                 + "-" + HashUtils.sha256(tuple.toString()) + ".yaml";
     }
@@ -63,10 +67,26 @@ public final class AssessmentBaseline {
     public static String encode(BaselineRecord record, Configuration<?, ?, ?> configuration,
             SampleSummary<?> summary, List<? extends Criterion<?>> criteria,
             java.util.Optional<ServiceContract.AssessmentCorpus> corpus) {
+        return encode(record, configuration, summary, criteria, corpus, null);
+    }
+
+    public static String encode(BaselineRecord record, Configuration<?, ?, ?> configuration,
+            SampleSummary<?> summary, List<? extends Criterion<?>> criteria,
+            java.util.Optional<ServiceContract.AssessmentCorpus> corpus, TypedSpec.MeasurementIdentity identity) {
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("schemaVersion", VERSION);
+        root.put("schemaVersion", identity == null ? VERSION : V2);
         root.put("serviceContractId", record.serviceContractId());
-        root.put("serviceName", record.methodName());
+        root.put("serviceName", identity == null ? record.methodName() : identity.service());
+        if (identity != null) {
+            root.put("judgeBindings", identity.judgeBindings());
+            if (!identity.decisions().isEmpty()) {
+                root.put("decisionJudgeIdentity", identity.decisions());
+            }
+            if (corpus.isEmpty()) {
+                root.put("factorRecord", Map.of("methodName", record.methodName(),
+                        "factorsFingerprint", record.factorsFingerprint()));
+            }
+        }
         root.put("generatedAt", record.generatedAt().toString());
         root.put("confidenceLevel", StatisticalDefaults.DEFAULT_CONFIDENCE);
         root.put("inputsIdentity", record.inputsIdentity());
@@ -74,7 +94,7 @@ public final class AssessmentBaseline {
         root.put("execution", Map.of("samplesPlanned", configuration.samples(),
                 "samplesExecuted", summary.total(), "terminationReason", summary.terminationReason().name()));
         corpus.filter(value -> !value.decisionJudges().isEmpty()).ifPresent(value -> {
-            root.put("decisionJudgeIdentity", value.decisionJudges());
+            if (identity == null) root.put("decisionJudgeIdentity", value.decisionJudges());
             if (!value.decisionFactors().isEmpty()) root.put("factorRecord", value.decisionFactors());
         });
         root.put("criteria", criterionRows(record, summary, criteria));
@@ -98,9 +118,26 @@ public final class AssessmentBaseline {
         LatencySection.blockFor(summary).ifPresent(block -> root.put("latency", block));
         if (record.expiresInDays() > 0) {
             root.put("expiresInDays", record.expiresInDays());
+            root.put("expiresAt", record.generatedAt().plus(java.time.Duration.ofDays(record.expiresInDays())).toString());
+        }
+        if (identity != null) {
+            // Flow values keep the family parser's JSON scalars and preserve opaque strings.
+            StringBuilder body = new StringBuilder();
+            root.forEach((key, value) -> body.append(key).append(": ").append(json(value)).append('\n'));
+            return body + "contentFingerprint: " + json("sha256:" + HashUtils.sha256(body.toString())) + "\n";
         }
         String body = BaselineWriter.yaml().dump(root);
         return body + "contentFingerprint: sha256:" + HashUtils.sha256(body) + "\n";
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("Invalid family baseline field", e);
+        }
     }
 
     private static Map<String, Object> criterionRows(BaselineRecord record, SampleSummary<?> summary,

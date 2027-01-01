@@ -174,6 +174,10 @@ public final class ProbabilisticTest implements Spec {
             return sampling.serviceContractFactory();
         }
 
+        @Override public String inputsIdentity(Configuration<FT, IT, OT> config) {
+            return sampling.inputsIdentity();
+        }
+
         @Override public Iterator<Configuration<FT, IT, OT>> configurations() {
             return List.of(new Configuration<FT, IT, OT>(
                     factors, sampling.inputs(), sampling.samples())).iterator();
@@ -569,6 +573,18 @@ public final class ProbabilisticTest implements Spec {
             for (Registered<OT> entry : registered) {
                 if (entry.role() != CriterionRole.REQUIRED) {
                     continue;
+                }
+                // The direct Engine path must also stop before dispatch when identity is refused.
+                if (entry.criterion().isEmpirical()) {
+                    var lookup = provider.baselineLookup(contract.id(), factorBundle, entry.criterion().name(),
+                            entry.criterion().statisticsType());
+                    if (lookup.selected().isEmpty() && lookup.notes().stream().anyMatch(n -> n.startsWith("rejected "))) {
+                        var missing = EmpiricalChecks.noBaseline(entry.criterion().name(), entry.criterion().empiricalDetail());
+                        return Optional.of(new ProbabilisticTestResult(Verdict.INCONCLUSIVE, factorBundle,
+                                List.of(new EvaluatedCriterion(missing, entry.role())), intent, lookup.notes(),
+                                CovariateAlignment.compute(CovariateProfile.empty(), CovariateProfile.empty()),
+                                Optional.empty(), Map.of(), EngineRunSummary.empty(), PerCriterionEvaluation.empty()));
+                    }
                 }
                 refusals.addAll(refusalsOf(entry.criterion(), contract.id(), factorBundle,
                         postures, plannedSamples, provider));

@@ -197,22 +197,21 @@ public final class PowerAnalysis {
         }
 
         BaselineLookup lookup = experiment.dispatch(LOOKUP_DISPATCHER);
-        BaselineResolver resolver = lookup.corpus()
-                .map(key -> new BaselineResolver(baselineDir).forAssessment(key))
-                .orElseGet(() -> new BaselineResolver(baselineDir));
-        PerCriterionPassRateStatistics stats = resolver.resolve(
+        BaselineResolver resolver = new BaselineResolver(baselineDir).forRun(lookup.identity());
+        var selection = resolver.lookup(
                 lookup.serviceContractId(),
                 lookup.factorsFingerprint(),
                 PASS_RATE_CRITERION,
                 PerCriterionPassRateStatistics.class,
                 lookup.profile(),
-                lookup.declarations())
+                lookup.declarations());
+        PerCriterionPassRateStatistics stats = selection.selected()
                 .orElseThrow(() -> new IllegalStateException(
                         "no baseline found for service contract '" + lookup.serviceContractId()
                                 + "' (factors fingerprint " + lookup.factorsFingerprint()
                                 + (lookup.profile().isEmpty() ? ""
                                         : ", covariates " + formatProfile(lookup.profile()))
-                                + ") under " + baselineDir
+                                + ") under " + baselineDir + " " + selection.notes()
                                 + " — run the baseline measure before planning a test against it."));
 
         // K>1 worst-case: when the contract carries multiple
@@ -276,7 +275,7 @@ public final class PowerAnalysis {
             CovariateProfile profile,
             List<Covariate> declarations,
             List<org.mavai.punit.api.criterion.Criterion<?>> contractCriteria,
-            java.util.Optional<ServiceContract.AssessmentCorpus> corpus) { }
+            BaselineIdentity identity) { }
 
     /**
      * Dispatcher that captures the {@code <FT>} type parameter from the
@@ -307,7 +306,8 @@ public final class PowerAnalysis {
                                     declarations, serviceContract.customCovariateResolvers());
                     List<org.mavai.punit.api.criterion.Criterion<?>> contractCriteria =
                             new java.util.ArrayList<>(serviceContract.effectiveCriteria());
-                    return new BaselineLookup(serviceContractId, fingerprint, profile, declarations, contractCriteria, serviceContract.assessmentCorpus());
+                    return new BaselineLookup(serviceContractId, fingerprint, profile, declarations, contractCriteria,
+                            BaselineIdentity.of(serviceContract, cfg.inputs(), spec.inputsIdentity(cfg), profile));
                 }
             };
 

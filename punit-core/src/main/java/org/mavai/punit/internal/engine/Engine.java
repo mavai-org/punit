@@ -36,7 +36,10 @@ import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.Trial;
 import org.mavai.punit.api.spec.Spec;
 import org.mavai.punit.api.spec.TypedSpec;
+import org.mavai.punit.internal.engine.baseline.BaselineIdentity;
+import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.SampleSizeResolver;
+import org.mavai.punit.internal.engine.baseline.YamlBaselineProvider;
 import org.mavai.punit.statistics.ComplianceRule;
 import org.mavai.punit.statistics.DecisionRule;
 import org.mavai.punit.statistics.Methodology;
@@ -107,9 +110,20 @@ public final class Engine {
         // each cell. Intra-cell semantics are unchanged: sample i of
         // a cell still uses inputs[i mod inputs.size()].
         Iterator<Configuration<FT, IT, OT>> it = spec.configurations();
+        BaselineProvider active = baselineProvider;
         while (it.hasNext()) {
             Configuration<FT, IT, OT> cfg = it.next();
             ServiceContract<FT, IT, OT> uc = spec.serviceContractFactory().apply(cfg.factors());
+            if (spec instanceof TypedSpec.Measurement measure) {
+                var identity = BaselineIdentity.of(uc, cfg.inputs(), spec.inputsIdentity(cfg));
+                measure.capture(new TypedSpec.MeasurementIdentity(uc.id(), identity.service(), identity.inputs(),
+                        identity.profileFor(FactorsFingerprint.of(FactorBundle.of(cfg.factors()))),
+                        uc.assessmentCorpus(), List.copyOf(uc.effectiveCriteria()),
+                        identity.bindings().block(), identity.bindings().decisions()));
+            }
+            if (baselineProvider instanceof YamlBaselineProvider yaml) {
+                active = yaml.forRun(uc, cfg.inputs(), spec.inputsIdentity(cfg));
+            }
             // Silent uplift: when the contract carries a
             // confidence-first criterion, the framework computes its
             // PowerAnalysis-required sample count from the baseline
@@ -123,7 +137,7 @@ public final class Engine {
                     : SampleSizeResolver.resolve(
                             uc,
                             FactorBundle.of(cfg.factors()),
-                            baselineProvider,
+                            active,
                             cfg.samples());
             if (resolution.wasUplifted()) {
                 System.out.println(String.format(
@@ -137,14 +151,14 @@ public final class Engine {
             // once, after sizing and before any sample, on the size the
             // configuration will actually run. A refused configuration
             // runs nothing and concludes with its refusal.
-            Optional<EngineResult> refused = spec.refusal(baselineProvider, resolution.effective());
+            Optional<EngineResult> refused = spec.refusal(active, resolution.effective());
             if (refused.isPresent()) {
                 return refused.get();
             }
             SampleSummary<OT> summary = runConfig(spec, uc, cfg, 0, resolution.effective());
             spec.consume(cfg, summary);
         }
-        return spec.conclude(baselineProvider);
+        return spec.conclude(active);
     }
 
     private <FT, IT, OT> SampleSummary<OT> runConfig(

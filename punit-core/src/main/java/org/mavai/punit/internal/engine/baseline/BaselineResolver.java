@@ -99,6 +99,7 @@ public final class BaselineResolver {
     private final BaselineReader reader;
 
     private final Map<String, Map<String, String>> decisionJudges;
+    private final BaselineIdentity identity;
     private final String serviceName;
     private final String inputsIdentity;
 
@@ -120,6 +121,18 @@ public final class BaselineResolver {
 
     private BaselineResolver(Path baselineDir, BaselineReader reader, String serviceName, String inputsIdentity,
             Map<String, Map<String, String>> decisionJudges) {
+        this(baselineDir, reader, serviceName, inputsIdentity, decisionJudges, null);
+    }
+
+    boolean isBound() { return identity != null; }
+
+    BaselineResolver forRun(BaselineIdentity identity) {
+        return new BaselineResolver(baselineDir, reader, null, null, Map.of(), identity);
+    }
+
+    private BaselineResolver(Path baselineDir, BaselineReader reader, String serviceName, String inputsIdentity,
+            Map<String, Map<String, String>> decisionJudges, BaselineIdentity identity) {
+        this.identity = identity;
         this.decisionJudges = decisionJudges;
         this.serviceName = serviceName;
         this.inputsIdentity = inputsIdentity;
@@ -369,14 +382,19 @@ public final class BaselineResolver {
 
     private BaselineSelector.SelectionReport select(EnumeratedBaselines candidates, CovariateProfile profile,
             List<Covariate> declarations) {
-        if (serviceName != null) {
-            return new BaselineSelector.SelectionReport(candidates.records().stream().findFirst(), List.of());
+        if (identity != null && candidates.records().isEmpty()) {
+            return new BaselineSelector.SelectionReport(Optional.empty(), candidates.rejections());
         }
-        return BaselineSelector.selectWithReport(candidates.records(), profile, declarations);
+        if (serviceName != null || identity != null && (identity.assessment()
+                || !identity.bindings().sites().isEmpty())) {
+            return new BaselineSelector.SelectionReport(candidates.records().stream().findFirst(), candidates.rejections());
+        }
+        return BaselineSelector.selectWithReport(candidates.records(), identity == null ? profile : identity.profile(), declarations);
     }
 
     private EnumeratedBaselines enumerateCandidates(
             String serviceContractId, String factorsFingerprint, CovariateProfile profile) {
+        if (identity != null) return eligibleCandidates(serviceContractId, factorsFingerprint);
         if (!Files.isDirectory(baselineDir)) {
             return EnumeratedBaselines.empty();
         }
@@ -441,6 +459,39 @@ public final class BaselineResolver {
                 || name.charAt(afterSegment) == '-';
     }
 
+    private EnumeratedBaselines eligibleCandidates(String contract, String fingerprint) {
+        List<BaselineRecord> records = new ArrayList<>();
+        Map<BaselineRecord, String> sources = new LinkedHashMap<>();
+        List<String> rejections = new ArrayList<>();
+        if (!Files.exists(baselineDir)) return EnumeratedBaselines.empty();
+        boolean explicit = Files.isRegularFile(baselineDir);
+        var profile = identity.profileFor(fingerprint);
+        try (var paths = Files.walk(baselineDir)) {
+            for (Path path : paths.filter(Files::isRegularFile)
+                    .filter(p -> explicit || p.toString().endsWith(".yaml") || p.toString().endsWith(".yml"))
+                    .sorted().toList()) {
+                String source = explicit ? path.getFileName().toString() : baselineDir.relativize(path).toString();
+                try {
+                    var record = reader.eligible(path, contract, identity, profile);
+                    records.add(record);
+                    sources.putIfAbsent(record, source);
+                } catch (IllegalArgumentException | java.time.DateTimeException
+                        | org.yaml.snakeyaml.error.YAMLException error) {
+                    String reason = error instanceof org.yaml.snakeyaml.error.YAMLException ? "invalid-yaml" : error.getMessage();
+                    if (explicit || path.getFileName().toString().startsWith(contract + ".")
+                            || !("identity-mismatch".equals(reason) || "invalid-yaml".equals(reason))) {
+                        rejections.add("rejected " + source + ": " + reason + " for " + identity.bindings().instruments().keySet()
+                                + " — remeasure the baseline");
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read baselines in " + baselineDir, e);
+        }
+        records.sort(java.util.Comparator.comparing(BaselineRecord::generatedAt).reversed());
+        return new EnumeratedBaselines(records, Map.of(), sources, rejections);
+    }
+
     private EnumeratedBaselines assessmentCandidates(String contract, CovariateProfile profile) {
         List<BaselineRecord> records = new ArrayList<>();
         Map<BaselineRecord, String> sources = new LinkedHashMap<>();
@@ -481,7 +532,11 @@ public final class BaselineResolver {
     private record EnumeratedBaselines(
             List<BaselineRecord> records,
             Map<String, Optional<String>> integrityWarningsByFilename,
-            Map<BaselineRecord, String> sources) {
+            Map<BaselineRecord, String> sources, List<String> rejections) {
+        EnumeratedBaselines(List<BaselineRecord> records, Map<String, Optional<String>> warnings,
+                Map<BaselineRecord, String> sources) {
+            this(records, warnings, sources, List.of());
+        }
 
         String sourceOf(BaselineRecord record) {
             return sources.getOrDefault(record, record.filename());

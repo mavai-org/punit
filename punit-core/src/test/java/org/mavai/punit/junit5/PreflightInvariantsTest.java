@@ -16,7 +16,7 @@ import org.mavai.punit.api.spec.PassRateStatistics;
 import org.mavai.punit.api.spec.PerCriterionPassRateStatistics;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
 import org.mavai.punit.internal.engine.baseline.BaselineResolver;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.junit5.testsubjects.PreflightInvariantSubjects;
 import org.junit.jupiter.api.AfterEach;
@@ -142,7 +142,7 @@ class PreflightInvariantsTest {
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", rate, sampleCount)));
-        new BaselineWriter().write(record, baselineDir);
+        UnjudgedFixture.write(record, baselineDir);
     }
 
     private static void assertRefusal(Events events, String code) {

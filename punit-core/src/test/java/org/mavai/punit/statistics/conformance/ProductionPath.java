@@ -46,7 +46,7 @@ import org.mavai.punit.api.spec.Spec;
 import org.mavai.punit.api.spec.TypedSpec;
 import org.mavai.punit.internal.engine.Engine;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.YamlBaselineProvider;
 import org.mavai.punit.statistics.ConfigurationError;
@@ -161,7 +161,7 @@ final class ProductionPath {
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate", new PerCriterionPassRateStatistics(entries)));
         try {
-            new BaselineWriter().write(record, dir);
+            UnjudgedFixture.write(record, dir);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

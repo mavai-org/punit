@@ -149,7 +149,11 @@ public interface Criterion<O> {
     }
 
     /** The position of a judge in its criterion's declared chain. */
-    record JudgeSite(int index, Judge judge) { }
+    record JudgeSite(int index, Judge judge, boolean optional) {
+        public JudgeSite(int index, Judge judge) {
+            this(index, judge, false);
+        }
+    }
 
     /**
      * Whether this criterion needs the sample's known-expected value

@@ -327,7 +327,11 @@ public final class Experiment implements Spec {
 
     // ── Measure ──────────────────────────────────────────────────────
 
-    private static final class MeasureInternal<FT, IT, OT> extends Internal<FT, IT, OT> {
+    private static final class MeasureInternal<FT, IT, OT> extends Internal<FT, IT, OT>
+            implements TypedSpec.Measurement {
+        private MeasurementIdentity identity;
+        @Override public void capture(MeasurementIdentity value) { identity = value; }
+        @Override public MeasurementIdentity identity() { return identity; }
 
         private final FT factors;
         private final Optional<Integer> expiresInDays;
@@ -338,6 +342,10 @@ public final class Experiment implements Spec {
             super(b.sampling, b.experimentId != null ? b.experimentId : defaultId("measure"));
             this.factors = b.factors;
             this.expiresInDays = Optional.ofNullable(b.expiresInDays);
+        }
+
+        @Override public String inputsIdentity(Configuration<FT, IT, OT> config) {
+            return sampling.inputsIdentity();
         }
 
         @Override public Iterator<Configuration<FT, IT, OT>> configurations() {

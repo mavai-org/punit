@@ -66,7 +66,19 @@ public record BaselineRecord(
         int expiresInDays,
         List<NormativeJudgement> normativeJudgements,
         java.util.Optional<org.mavai.punit.api.spec.PostconditionStandings>
-                postconditionStandings) {
+                postconditionStandings,
+        Map<String, Object> judgeBindings) {
+
+    /** Historical measurements have no assignment proof, distinct from an explicit empty sites list. */
+    public BaselineRecord(String serviceContractId, String methodName, String factorsFingerprint,
+            String inputsIdentity, int sampleCount, Instant generatedAt,
+            Map<String, BaselineStatistics> statisticsByCriterionName, CovariateProfile covariateProfile,
+            LatencyIndicator latencyIndicator, int expiresInDays, List<NormativeJudgement> normativeJudgements,
+            java.util.Optional<org.mavai.punit.api.spec.PostconditionStandings> standings) {
+        this(serviceContractId, methodName, factorsFingerprint, inputsIdentity, sampleCount, generatedAt,
+                statisticsByCriterionName, covariateProfile, latencyIndicator, expiresInDays, normativeJudgements,
+                standings, Map.of());
+    }
 
     /** Backward-compatible constructor without the standings; defaults them absent. */
     public BaselineRecord(
@@ -120,6 +132,7 @@ public record BaselineRecord(
         }
         statisticsByCriterionName = Map.copyOf(new LinkedHashMap<>(statisticsByCriterionName));
         normativeJudgements = List.copyOf(normativeJudgements);
+        judgeBindings = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(judgeBindings));
     }
 
     /**
@@ -231,6 +244,10 @@ public record BaselineRecord(
                 .append('-').append(factorsFingerprint);
         for (String hash : CovariateHashing.hashesFor(covariateProfile)) {
             name.append('-').append(hash);
+        }
+        if (!judgeBindings.isEmpty() && !List.of().equals(judgeBindings.get("sites"))) {
+            name.append('-').append(org.mavai.punit.internal.util.HashUtils.sha256(
+                    AssessmentBaseline.json(judgeBindings)).substring(0, 16));
         }
         return name.append(".yaml").toString();
     }

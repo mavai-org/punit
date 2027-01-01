@@ -2,6 +2,10 @@ format: mavai-contract/1
 contract: judged-pair
 service: echo-service
 criteria:
+  - name: fixed
+    postconditions:
+      - judge: mentions-aspirin
+      - judge: approves
   - name: advice
     postconditions:
       - judge: approves

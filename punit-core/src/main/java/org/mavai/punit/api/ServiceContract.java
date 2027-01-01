@@ -84,7 +84,13 @@ public interface ServiceContract<FT, IT, OT> extends Contract<IT, OT> {
         return defaultIdFor(getClass());
     }
 
-    /** Identity components used to match a family-format baseline with bound checks. */
+    /** Stable service identity for baseline interchange. */
+    default String baselineService() { return id(); }
+
+    /** Logical check position within one occurrence, before any short circuit. */
+    default int baselineSlot(int declaredIndex) { return declaredIndex; }
+
+
     /** A source occurrence whose bounded label may be retained in the family records. */
     interface AssessmentEntry {
         String inputExcerpt();

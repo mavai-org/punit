@@ -107,7 +107,7 @@ public final class BaselineReader {
         Map<String, Object> root = loadYaml(yaml);
 
         String version = requireString(root, FIELD_SCHEMA_VERSION);
-        if (AssessmentBaseline.VERSION.equals(version)) {
+        if (AssessmentBaseline.VERSION.equals(version) || AssessmentBaseline.V2.equals(version)) {
             return parseFamily(yaml, root);
         }
         if (!SCHEMA_VERSION_VALUE.equals(version)) {
@@ -167,6 +167,50 @@ public final class BaselineReader {
                 latencyIndicator, expiresInDays);
     }
 
+    /** A direct request fails on this file. Directory discovery handles refusals per candidate. */
+    BaselineRecord eligible(Path file, String contract, BaselineIdentity identity, CovariateProfile profile)
+            throws IOException {
+        String raw = Files.readString(file, StandardCharsets.UTF_8);
+        Map<String, Object> root = loadYaml(raw);
+        if (!contract.equals(root.getOrDefault("serviceContractId", root.get("useCaseId")))) {
+            throw new IllegalArgumentException("identity-mismatch");
+        }
+        if (!(root.get("schemaVersion") instanceof String version)) throw new IllegalArgumentException("invalid-record");
+        if (version.equals(AssessmentBaseline.VERSION) || version.equals(SCHEMA_VERSION_VALUE)) {
+            throw new IllegalArgumentException("remeasure legacy baseline without judge assignment proof");
+        }
+        if (!AssessmentBaseline.V2.equals(version)) throw new IllegalArgumentException("unsupported-envelope");
+        BaselineRecord record;
+        try {
+            record = parseFamily(raw, root);
+        } catch (IllegalArgumentException e) {
+            if (e.getMessage().contains("contentFingerprint mismatch")) throw new IllegalArgumentException("integrity", e);
+            throw e;
+        }
+        Map<String, Object> block = record.judgeBindings();
+        if (!block.containsKey("sites") || identity.bindings().reason() != null) {
+            throw new IllegalArgumentException("descriptive-only");
+        }
+        if (!identity.service().equals(record.methodName()) || !identity.inputs().equals(record.inputsIdentity())) {
+            throw new IllegalArgumentException("identity-mismatch: service or inputs identity differs; re-run the baseline measure");
+        }
+        String difference = identity.bindings().difference(block);
+        if (difference != null) throw new IllegalArgumentException(difference);
+        var stored = record.covariateProfile();
+        if (!java.util.Objects.equals(stored.get(BaselineIdentity.FACTORS), profile.get(BaselineIdentity.FACTORS))
+                || !stored.get(AssessmentBaseline.COVARIATE).equals(profile.get(AssessmentBaseline.COVARIATE))
+                || (identity.assessment() || !identity.bindings().sites().isEmpty()) && !profile.equals(stored)) {
+            throw new IllegalArgumentException("assessment-mismatch");
+        }
+        var active = identity.bindings().decisions();
+        var saved = root.containsKey("decisionJudgeIdentity") ? requireMap(root, "decisionJudgeIdentity") : Map.of();
+        if (active.values().stream().anyMatch(row -> !"verified".equals(row.get("state")))
+                || saved.values().stream().anyMatch(row -> !(row instanceof Map<?, ?> fields)
+                        || !"verified".equals(fields.get("state")))) throw new IllegalArgumentException("unresolved");
+        if (!active.equals(saved)) throw new IllegalArgumentException("revision-mismatch");
+        return record;
+    }
+
     /** Filter the identity tuple before projecting any criterion out of the record. */
     Optional<BaselineRecord> matchingAssessment(Path file, String contract, String service,
             String inputs, CovariateProfile profile,
@@ -189,6 +233,13 @@ public final class BaselineReader {
 
     private BaselineRecord parseFamily(String yaml, Map<String, Object> root) {
         BaselineIntegrity.verifyFamily(yaml, requireString(root, "contentFingerprint"));
+        if (AssessmentBaseline.V2.equals(root.get("schemaVersion"))) {
+            JudgeBindings.validate(root);
+            requireDouble(root, "confidenceLevel");
+            var execution = requireMap(root, "execution");
+            requireInt(execution, "samplesPlanned");
+            requireString(execution, "terminationReason");
+        }
         int total = requireInt(requireMap(root, "execution"), "samplesExecuted");
         Map<String, PassRateStatistics> rates = new LinkedHashMap<>();
         Map<String, Object> criteria = requireMap(root, "criteria");
@@ -204,7 +255,7 @@ public final class BaselineReader {
             int trials = requireInt(row, "trials");
             int successes = requireInt(row, "successes");
             int undecided = row.containsKey("undecided") ? requireInt(row, "undecided") : 0;
-            if (trials != total || successes < 0 || successes > trials - undecided) {
+            if (trials != total || undecided < 0 || successes < 0 || successes > trials - undecided) {
                 throw new IllegalArgumentException("Invalid assessment counts for " + name);
             }
             Map<String, Object> causes = row.containsKey("undecidedByCause") ? requireMap(row, "undecidedByCause") : Map.of();
@@ -213,14 +264,17 @@ public final class BaselineReader {
                 // PUnit consumes a rate and later recovers exact successes for sizing.
                 // Interchange emitters may round the display rate to six places.
                 double exactRate = (double) successes / trials;
-                if (Math.abs(requireDouble(row, "observedPassRate") - exactRate) > 0.000001) {
+                double reportedRate = requireDouble(row, "observedPassRate");
+                if (!Double.isFinite(reportedRate) || Math.abs(reportedRate - exactRate) > 0.000001) {
                     throw new IllegalArgumentException("Inconsistent assessment rate for " + name);
                 }
                 rates.put(name, new PassRateStatistics(exactRate, trials, undecided, cannotJudge));
             }
         }
         Map<String, BaselineStatistics> statistics = new LinkedHashMap<>();
-        statistics.put("bernoulli-pass-rate", new PerCriterionPassRateStatistics(rates));
+        if (!rates.isEmpty() || !root.containsKey("latency")) {
+            statistics.put("bernoulli-pass-rate", new PerCriterionPassRateStatistics(rates));
+        }
         LatencyIndicator latency = root.containsKey("latency")
                 && requireMap(root, "latency").containsKey("sortedPassingLatenciesMs")
                 ? parseLatencyIndicator(root) : LatencyIndicator.empty();
@@ -231,7 +285,9 @@ public final class BaselineReader {
         return new BaselineRecord(requireString(root, "serviceContractId"), requireString(root, "serviceName"),
                 AssessmentBaseline.FAMILY_FACTORS, requireString(root, "inputsIdentity"), total, requireInstant(root, "generatedAt"),
                 statistics, parseCovariates(Map.of(FIELD_COVARIATES, requireMap(root, "covariateProfile"))),
-                latency, root.containsKey("expiresInDays") ? requireInt(root, "expiresInDays") : 0);
+                latency, root.containsKey("expiresInDays") ? requireInt(root, "expiresInDays") : 0,
+                List.of(), Optional.empty(), AssessmentBaseline.V2.equals(root.get("schemaVersion"))
+                        ? requireMap(root, "judgeBindings") : Map.of());
     }
 
     /**
@@ -431,7 +487,7 @@ public final class BaselineReader {
         if (v instanceof Integer i) {
             return i;
         }
-        if (v instanceof Number n) {
+        if (v instanceof Long n && n >= Integer.MIN_VALUE && n <= Integer.MAX_VALUE) {
             return n.intValue();
         }
         throw new IllegalArgumentException(

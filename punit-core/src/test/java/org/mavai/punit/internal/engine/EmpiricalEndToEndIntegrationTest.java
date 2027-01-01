@@ -25,7 +25,7 @@ import org.mavai.punit.api.spec.ProbabilisticTest;
 import org.mavai.punit.api.spec.ProbabilisticTestResult;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.LatencyIndicator;
 import org.mavai.punit.internal.engine.baseline.YamlBaselineProvider;
@@ -92,7 +92,7 @@ class EmpiricalEndToEndIntegrationTest {
                 Map.<String, BaselineStatistics>of(
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", passRate, sampleCount)));
-        new BaselineWriter().write(record, baselineDir);
+        UnjudgedFixture.write(record, baselineDir);
     }
 
     @Test
@@ -160,12 +160,8 @@ class EmpiricalEndToEndIntegrationTest {
         var result = (ProbabilisticTestResult) engine.run(empiricalTest(sampling(20)));
 
         assertThat(result.verdict()).isEqualTo(Verdict.INCONCLUSIVE);
-        var detail = result.criterionResults().get(0).result().detail();
-        assertThat(detail).containsKey("testInputsIdentity");
-        assertThat(detail).containsEntry("baselineInputsIdentity", "sha256:other-input-population");
-        assertThat(result.criterionResults().get(0).result().explanation())
-                .contains("inputs identity")
-                .contains("re-run the baseline measure");
+        assertThat(result.warnings()).anySatisfy(note -> assertThat(note)
+                .contains("inputs identity", "re-run the baseline measure"));
     }
 
     /**
@@ -184,7 +180,7 @@ class EmpiricalEndToEndIntegrationTest {
                         "bernoulli-pass-rate",
                         PerCriterionPassRateStatistics.of("contract", passRate, sampleCount)),
                 CovariateProfile.empty(), LatencyIndicator.empty(), expiresInDays);
-        new BaselineWriter().write(record, baselineDir);
+        UnjudgedFixture.write(record, baselineDir);
     }
 
     @Test

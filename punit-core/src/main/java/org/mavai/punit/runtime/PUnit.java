@@ -482,15 +482,15 @@ public final class PUnit {
                 if (!configs.hasNext()) {
                     return provider;
                 }
-                FT factors = configs.next().factors();
+                var config = configs.next();
+                FT factors = config.factors();
                 ServiceContract<FT, IT, OT> serviceContract = typed.serviceContractFactory().apply(factors);
                 List<Covariate> declarations = serviceContract.covariates();
-                if (declarations.isEmpty()) {
-                    return provider;
-                }
+
                 CovariateProfile profile = CovariateResolver.defaults()
                         .resolve(declarations, serviceContract.customCovariateResolvers());
-                return ProfileBoundBaselineProvider.bind(provider.forContract(serviceContract), profile, declarations);
+                return ProfileBoundBaselineProvider.bind(provider.forRun(serviceContract, config.inputs(),
+                        typed.inputsIdentity(config), profile), profile, declarations);
             }
         });
     }
@@ -1388,7 +1388,8 @@ public final class PUnit {
 
         private BaselineProvider boundProvider(
                 ServiceContract<FT, IT, OT> serviceContract, CovariateProfile observed) {
-            BaselineProvider raw = BaselineProviderResolver.resolve().forContract(serviceContract);
+            BaselineProvider raw = BaselineProviderResolver.resolve().forRun(serviceContract,
+                    sampling.inputs(), sampling.inputsIdentity(), observed);
             return ProfileBoundBaselineProvider.bind(
                     raw, observed, serviceContract.covariates());
         }
@@ -1637,7 +1638,7 @@ public final class PUnit {
                             : CovariateResolver.defaults()
                                     .resolve(declarations, serviceContract.customCovariateResolvers());
                     BaselineProvider provider = ProfileBoundBaselineProvider.bind(
-                            raw.forContract(serviceContract), profile, declarations);
+                            raw.forRun(serviceContract, cfg.inputs(), typed.inputsIdentity(cfg), profile), profile, declarations);
                     Optional<String> contractRef = serviceContract.effectiveCriteria().stream()
                             .map(org.mavai.punit.api.criterion.Criterion::posture)
                             .map(CriterionPosture::contractRef)

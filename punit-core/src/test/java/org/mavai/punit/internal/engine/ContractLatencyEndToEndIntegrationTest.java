@@ -24,7 +24,7 @@ import org.mavai.punit.api.spec.ProbabilisticTest;
 import org.mavai.punit.api.spec.ProbabilisticTestResult;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.internal.engine.baseline.BaselineRecord;
-import org.mavai.punit.internal.engine.baseline.BaselineWriter;
+import org.mavai.punit.internal.engine.baseline.UnjudgedFixture;
 import org.mavai.punit.internal.engine.baseline.FactorsFingerprint;
 import org.mavai.punit.internal.engine.baseline.LatencyIndicator;
 import org.mavai.punit.internal.engine.baseline.YamlBaselineProvider;
@@ -213,6 +213,6 @@ class ContractLatencyEndToEndIntegrationTest {
                         LatencyStatistics.fromPercentiles(percentiles, sampleCount)),
                 org.mavai.punit.api.covariate.CovariateProfile.empty(),
                 indicator);
-        new BaselineWriter().write(record, baselineDir);
+        UnjudgedFixture.write(record, baselineDir);
     }
 }

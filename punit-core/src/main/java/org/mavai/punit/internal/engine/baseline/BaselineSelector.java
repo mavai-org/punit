@@ -116,7 +116,7 @@ final class BaselineSelector {
         if (declarations.isEmpty()) {
             return new SelectionReport(
                     candidates.stream()
-                            .filter(c -> c.covariateProfile().isEmpty())
+                            .filter(c -> unstamped(c))
                             .findFirst(),
                     List.of());
         }
@@ -135,7 +135,7 @@ final class BaselineSelector {
                 // conditions disjoint from the current run. Reject it;
                 // the empty-profile baseline (default fallback) is the
                 // only candidate allowed at score 0.
-                if (s.matches == 0 && !c.covariateProfile().isEmpty()) {
+                if (s.matches == 0 && !unstamped(c)) {
                     notes.add(rejectedNote(c.filename(),
                             "no overlap with the current covariate profile"));
                     continue;
@@ -155,7 +155,7 @@ final class BaselineSelector {
         // verdict report can flag them — full-match selections are
         // expected and not noisy enough to warrant a note.
         if (chosen.matches < declarations.size()) {
-            if (chosen.record.covariateProfile().isEmpty()) {
+            if (unstamped(chosen.record)) {
                 notes.add("falling back to default (covariate-insensitive) baseline "
                         + chosen.record.filename()
                         + " — no covariate-tagged candidate matched");
@@ -170,6 +170,11 @@ final class BaselineSelector {
 
     private static String rejectedNote(String filename, String reason) {
         return "rejected " + filename + " — " + reason;
+    }
+
+    // The factor hash was already compared before ranking. It is not a user covariate.
+    private static boolean unstamped(BaselineRecord record) {
+        return record.covariateProfile().values().keySet().stream().allMatch(BaselineIdentity.FACTORS::equals);
     }
 
     /** Selection result with notes for verdict-level surfacing. */

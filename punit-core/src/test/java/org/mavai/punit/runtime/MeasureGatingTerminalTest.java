@@ -223,9 +223,9 @@ class MeasureGatingTerminalTest {
         try (Stream<Path> files = Files.list(baselineDir)) {
             List<Path> yamls = files.filter(p -> p.toString().endsWith(".yaml")).toList();
             assertThat(yamls).hasSize(1);
-            assertThat(Files.readString(yamls.get(0)))
-                    .contains("normativeJudgement")
-                    .contains("state: failed");
+            java.util.Map<String, Object> doc = new org.yaml.snakeyaml.Yaml().load(Files.readString(yamls.get(0)));
+            var row = (java.util.Map<?, ?>) ((java.util.Map<?, ?>) doc.get("criteria")).get("default");
+            assertThat(((java.util.Map<?, ?>) row.get("normativeJudgement")).get("state")).isEqualTo("failed");
         }
     }
 }

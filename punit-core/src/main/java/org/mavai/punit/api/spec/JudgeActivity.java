@@ -204,6 +204,11 @@ public record JudgeActivity(
                 TrialContext.of(trial.outcome().contract(), trial.input(), () -> ""));
     }
 
+    private static int slot(Trial<?, ?> trial, int index) {
+        return trial.outcome().contract() instanceof org.mavai.punit.api.ServiceContract<?, ?, ?> service
+                ? service.baselineSlot(index) : index;
+    }
+
     private static void record(
             Criterion<?> criterion, Trial<?, ?> trial, int ordinal, Map<String, Tally> tallies) {
         List<CriterionSampleResult> results = trial.outcome().criterionSampleResults();
@@ -220,7 +225,7 @@ public record JudgeActivity(
                 Tally tally = tallies.get(site.judge().name());
                 tally.skipped++;
                 if (tally.choice) {
-                    tally.check(site.index()).skip();
+                    tally.check(slot(trial, site.index())).skip();
                 }
             }
             return;
@@ -238,7 +243,7 @@ public record JudgeActivity(
                 continue;
             }
             if (tally.choice) {
-                tally.check(check.checkIndex()).record(finding, ordinal + 1, trial.inputIndex());
+                tally.check(slot(trial, check.checkIndex())).record(finding, ordinal + 1, trial.inputIndex());
             }
             tally.retries += finding.retries();
             tally.tokens += finding.tokens();

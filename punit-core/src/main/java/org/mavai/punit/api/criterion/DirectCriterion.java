@@ -102,7 +102,7 @@ final class DirectCriterion<O> implements Criterion<O> {
         for (int i = 0; i < chain.size(); i++) {
             if (chain.get(i) instanceof Postcondition.Judged<T> check
                     && (trial == null || TrialChecks.appliesTo(check, trial))) {
-                sites.add(new JudgeSite(i, check.judge()));
+                sites.add(new JudgeSite(i, check.judge(), !check.required()));
             }
         }
         return List.copyOf(sites);

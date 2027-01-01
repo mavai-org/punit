@@ -2397,11 +2397,24 @@ experiment ranked by the scorer, the chosen iteration marked, and the
 factor bundle behind each. `--hide-scores` omits the score display (the
 ranking is unchanged) for runs whose scorer is the observed pass rate.
 
-**Measurement records.** `mavai measure` renders `mavai-baseline-1`
-documents. PUnit's baselines are still written in its own
-`punit-baseline-3` layout, which the renderer does not read, so a punit
-baseline is inspected as YAML for now; the migration to the renderer's
-`mavai-baseline-1` format is tracked in the project's changelog.
+**Measurement records.** MEASURE writes `mavai-baseline-2` using the
+[mavai-R 0.17.7 interchange format](https://github.com/mavai-org/mavai-R/releases/tag/v0.17.7).
+Inspect the YAML directly if your renderer supports only v1.
+
+Every new measurement records `judgeBindings` before the first call. Entries
+identify the criterion, zero-based check position, optionality, judge name and
+fingerprint. Deterministic checks count towards the position. Checks skipped
+during a trial retain their declared positions. An empty list records an
+unjudged contract. If assignments vary by input or depend on unverified
+applicability, the measurement carries an ineligibility reason and can only
+be used descriptively.
+
+**Upgrade existing baselines by remeasuring.** Neither `punit-baseline-3` nor
+`mavai-baseline-1` can prove assignments from the judge names alone. A changed
+name, fingerprint, position or optional flag prevents reuse even when the
+same set of judges appears in both records. Discovery continues to compatible
+records before ranking and sizing. A direct request checks just that file.
+A refused baseline contributes no trials to the sample-size calculation.
 
 > **Upgrading from 0.9.x.** The `punitReport`, `explorationReport` and
 > `optimizationReport` Gradle tasks, and the HTML writers behind them in

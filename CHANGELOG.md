@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- MEASURE writes mavai-R 0.17.7 family v2 baselines. TEST and power analysis
+  require the same check-to-judge assignments before selecting a measurement
+  or using its sample counts (#351). Remeasure legacy baselines before reuse.
+
 ## [0.20.0] — 2027-01-01
 
 Declare a System One model as a criterion judge. Each selected verdict or undecided cause contributes one observation, with bounded evidence in all four run modes.

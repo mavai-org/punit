@@ -27,6 +27,16 @@ public final class YamlBaselineProvider implements BaselineProvider {
                 resolver.forAssessment(key))).orElse(this);
     }
 
+    public YamlBaselineProvider forRun(org.mavai.punit.api.ServiceContract<?, ?, ?> contract, List<?> inputs, String inputsIdentity) {
+        return resolver.isBound() ? this : new YamlBaselineProvider(resolver.forRun(BaselineIdentity.of(contract, inputs, inputsIdentity)));
+    }
+
+    @Override
+    public YamlBaselineProvider forRun(org.mavai.punit.api.ServiceContract<?, ?, ?> contract, List<?> inputs,
+            String inputsIdentity, CovariateProfile profile) {
+        return new YamlBaselineProvider(resolver.forRun(BaselineIdentity.of(contract, inputs, inputsIdentity, profile)));
+    }
+
     private final BaselineResolver resolver;
 
     public YamlBaselineProvider(Path baselineDir) {
