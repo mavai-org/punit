@@ -5,12 +5,7 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.LongConsumer;
-import java.util.function.Consumer;
-import org.mavai.punit.api.spec.ModelExchange;
 import java.util.stream.Collectors;
-import org.mavai.outcome.Outcome;
-import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.spi.ConfiguredService;
 import org.mavai.punit.decl.spi.ServiceType;
@@ -47,7 +42,11 @@ public final class DecisionModelServiceType implements ServiceType {
             text(meaning);
         });
         Set<String> keys = labels.keySet().stream().map(DecisionModelServiceType::text).collect(Collectors.toSet());
-        var wire = Map.of(question, Map.of("type", "choice", "instructions", text(q.get("instructions")), "criteria", labels));
+        Map<String, Object> wireQuestion = new LinkedHashMap<>();
+        wireQuestion.put("type", "choice");
+        wireQuestion.put("instructions", text(q.get("instructions")));
+        wireQuestion.put("criteria", labels);
+        var wire = Map.of(question, wireQuestion);
         String profiles = System.getProperty("mavai.systemone.profiles", System.getenv("MAVAI_SYSTEM_ONE_PROFILES"));
         if (profiles == null) {
             throw invalid("configure MAVAI_SYSTEM_ONE_PROFILES for provider " + provider);
@@ -55,8 +54,10 @@ public final class DecisionModelServiceType implements ServiceType {
         JsonNode profile = Json.read(profiles, provider).path(provider);
         String url = text(profile.path("url").textValue());
         URI.create(url);
-        String deployment = text(profile.path("deployment").textValue());
-        if (!deployment.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,127}")) {
+        boolean judgeProfile = keys.equals(Set.of("pass", "fail", "cannot-judge"));
+        String deployment = profile.path("deployment").textValue();
+        if (deployment == null && !judgeProfile) throw invalid("expected public deployment identifier");
+        if (deployment != null && !deployment.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,127}")) {
             throw invalid("invalid public deployment identifier");
         }
         var retry = ParameterValidation.retry(service, config);
@@ -66,59 +67,19 @@ public final class DecisionModelServiceType implements ServiceType {
         identity.put("serviceType", name());
         identity.put("provider", provider);
         identity.put("model", model);
-        identity.put("endpoint", deployment);
+        if (deployment != null) identity.put("endpoint", deployment);
         identity.put("questions", CanonicalJson.questionFingerprint(questions));
         identity.put("deadline-ms", Integer.toString(deadline));
         var pacing = pacing(config);
         identity.put("pacing-ms", Long.toString(pacing.effectiveMinDelayMillis()));
         identity.put("retry", "{\"attempts\":" + (retry == null ? 1 : retry.attempts()) +
                 ",\"delay-ms\":" + (retry == null ? 0 : retry.delayMs()) + "}");
-        return new ConfiguredService() {
-            private Consumer<ModelExchange> observer;
-
-            @Override
-            public void observeExchanges(Consumer<ModelExchange> exchanges) {
-                var pins = profile.path("pinned-revisions");
-                if (!pins.isArray() || !java.util.stream.StreamSupport.stream(pins.spliterator(), false)
-                        .anyMatch(pin -> model.equals(pin.textValue()))) {
-                    throw invalid("decision measurement requires a pinned revision");
-                }
-                observer = exchanges;
-            }
-
-            private void record(int attempts, org.mavai.punit.lm.api.LmReply.TokenUsage usage) {
-                if (observer != null) {
-                    observer.accept(new ModelExchange(attempts, usage == null ? null
-                            : new ModelExchange.Usage(usage.inputTokens(), usage.outputTokens())));
-                }
-            }
-
-            public org.mavai.punit.api.Pacing pacing() { return pacing; }
-            public Map<String, String> configurationCovariates() { return Map.copyOf(identity); }
-            public void admit(Object input) {
-                if (!(input instanceof String)) { throw invalid("state must be text"); }
-            }
-            public Outcome<String> invoke(Object input) { return invoke(input, ignored -> {}); }
-            public Outcome<String> invoke(Object input, LongConsumer usage) {
-                admit(input);
-                String body = Json.write(Json.node(Map.of("model", model, "questions", wire, "state", input)));
-                var attempts = new ConfiguredLanguageModel.Attempts();
-                var response = transport.post(body, Map.of("Content-Type","application/json"), attempts);
-                if (response instanceof Outcome.Fail<String> failure) {
-                    record(attempts.made(), null);
-                    return Outcome.fail(failure.failure());
-                }
-                try {
-                    var decoded = SystemOneChoice.decode(response.getOrThrow(), model, question, keys);
-                    decoded.usage().ifPresent(tokens -> usage.accept(tokens.totalTokens()));
-                    record(attempts.made(), decoded.usage().orElse(null));
-                    return Outcome.ok(decoded.text());
-                } catch (ServiceDeliveryException e) {
-                    record(attempts.made(), null);
-                    return DeliveryCause.UNUSABLE_RESPONSE.fail(e.getMessage());
-                }
-            }
-        };
+        var configured = new ConfiguredDecision(model, question, keys, wire, transport, identity, pacing, profile);
+        if (!judgeProfile) {
+            return configured;
+        }
+        return new DecisionJudge(service, configured, questions, provider, deployment, deadline,
+                retry == null ? 1 : retry.attempts());
     }
 
     private static org.mavai.punit.api.Pacing pacing(Map<String, Object> config) {

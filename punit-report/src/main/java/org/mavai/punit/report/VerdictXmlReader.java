@@ -19,6 +19,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.mavai.punit.api.TestIntent;
 import org.mavai.punit.api.judge.JudgeFinding;
+import org.mavai.punit.api.spec.ChoiceCheckEvidence;
 import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.JudgeActivity;
@@ -288,6 +289,7 @@ public final class VerdictXmlReader {
         for (int i = 0; i < judgeNodes.getLength(); i++) {
             Element j = (Element) judgeNodes.item(i);
             Map<DeliveryCause, Integer> byCause = new HashMap<>();
+            List<ChoiceCheckEvidence> choiceChecks = new ArrayList<>();
             List<JudgeActivity.Error> errors = new ArrayList<>();
             List<JudgeActivity.FailedTrial> failedTrials = new ArrayList<>();
             NodeList children = j.getChildNodes();
@@ -302,6 +304,7 @@ public final class VerdictXmlReader {
                             Integer.parseInt(child.getAttribute("trial")),
                             child.getAttribute("message"),
                             optionalInt(child, "status").orElse(JudgeFinding.NO_STATUS)));
+                    case "choice-check" -> choiceChecks.add(readChoiceCheck(child));
                     case "failed-trial" -> failedTrials.add(new JudgeActivity.FailedTrial(
                             Integer.parseInt(child.getAttribute("trial")),
                             optionalInt(child, "input-index").orElse(0),
@@ -325,9 +328,31 @@ public final class VerdictXmlReader {
                     j.hasAttribute("retries"),
                     optionalInt(j, "retries").orElse(0),
                     // A judge's tokens are in <cost>, which is not read.
-                    0));
+                    0, choiceChecks, Map.of()));
         }
         return judges;
+    }
+
+    private ChoiceCheckEvidence readChoiceCheck(Element check) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        List<ChoiceCheckEvidence.Example> examples = new ArrayList<>();
+        NodeList children = check.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (!(children.item(i) instanceof Element child)) {
+                continue;
+            }
+            if ("count".equals(child.getLocalName())) {
+                counts.put(child.getAttribute("cause"), Integer.parseInt(child.getAttribute("trials")));
+            } else if ("example".equals(child.getLocalName())) {
+                Element selected = optionalElement(child, "selected").orElse(null);
+                examples.add(new ChoiceCheckEvidence.Example(Integer.parseInt(child.getAttribute("trial")),
+                        Integer.parseInt(child.getAttribute("input-index")),
+                        selected == null ? firstElement(child, "undecided").getTextContent() : "selected",
+                        selected == null ? null : selected.getAttribute("label"),
+                        selected == null ? null : new java.math.BigDecimal(selected.getAttribute("probability"))));
+            }
+        }
+        return new ChoiceCheckEvidence(Integer.parseInt(check.getAttribute("check-index")), counts, examples);
     }
 
     private static DeliveryCause deliveryCause(String token) {

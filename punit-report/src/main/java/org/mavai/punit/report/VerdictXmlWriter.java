@@ -29,7 +29,7 @@ import org.mavai.punit.verdict.TerminationReason;
  * interchange format.
  *
  * <p>The output conforms to the {@code http://mavai.org/verdict/1.0}
- * namespace and the {@code verdict-1.12.xsd} schema bundled with this
+ * namespace and the bundled family schema (1.15 for choice evidence, otherwise 1.12) in this
  * module: every record states the methodology whose decision rules
  * produced it, the versioned rule on every criterion row and latency
  * evaluation, each dimension's verdict and whether it was enforced or
@@ -105,7 +105,9 @@ public final class VerdictXmlWriter {
     private void writeVerdictRecord(XMLStreamWriter w, ProbabilisticTestVerdict v) throws XMLStreamException {
         w.writeStartElement("verdict-record");
         w.writeDefaultNamespace(NAMESPACE);
-        w.writeAttribute("version", VERSION);
+        boolean choiceEvidence = v.perCriterion().stream().flatMap(rows -> rows.criteria().stream())
+                .flatMap(row -> row.judges().stream()).anyMatch(j -> !j.choiceChecks().isEmpty());
+        w.writeAttribute("version", choiceEvidence ? "1.15" : VERSION);
         w.writeAttribute("methodology-version", Methodology.VERSION);
         w.writeAttribute("timestamp", v.timestamp().toString());
         w.writeAttribute("generator", resolveGenerator());
@@ -356,6 +358,32 @@ public final class VerdictXmlWriter {
             w.writeEndElement();
             w.writeEndElement();
         }
+        for (var check : judge.choiceChecks()) {
+            w.writeStartElement("choice-check");
+            w.writeAttribute("check-index", Integer.toString(check.checkIndex()));
+            w.writeAttribute("total", Integer.toString(check.total()));
+            for (var count : check.counts().entrySet()) {
+                w.writeEmptyElement("count");
+                w.writeAttribute("cause", count.getKey());
+                w.writeAttribute("trials", count.getValue().toString());
+            }
+            for (var example : check.examples()) {
+                w.writeStartElement("example");
+                w.writeAttribute("trial", Integer.toString(example.trial()));
+                w.writeAttribute("input-index", Integer.toString(example.inputIndex()));
+                if (example.label() == null) {
+                    w.writeStartElement("undecided");
+                    w.writeCharacters(example.cause());
+                    w.writeEndElement();
+                } else {
+                    w.writeEmptyElement("selected");
+                    w.writeAttribute("label", example.label());
+                    w.writeAttribute("probability", example.probability().toPlainString());
+                }
+                w.writeEndElement();
+            }
+            w.writeEndElement();
+        }
         w.writeEndElement();
     }
 
@@ -539,33 +567,16 @@ public final class VerdictXmlWriter {
         long avgTokens = exec.samplesExecuted() > 0
                 ? cost.methodTokensConsumed() / exec.samplesExecuted() : 0;
         w.writeAttribute("avg-tokens-per-sample", Long.toString(avgTokens));
-        for (Map.Entry<String, Long> judge : judgeTokens(v).entrySet()) {
+        var activities = v.perCriterion().stream().flatMap(pc -> pc.criteria().stream())
+                .flatMap(row -> row.judges().stream());
+        for (var row : org.mavai.punit.api.spec.JudgeTokenRows.from(activities)) {
             w.writeStartElement("tokens");
-            w.writeAttribute("caller", judge.getKey());
-            w.writeAttribute("kind", "judge");
-            w.writeAttribute("model", "unnamed");
-            w.writeAttribute("unsplit", Long.toString(judge.getValue()));
+            for (var field : row.entrySet()) {
+                w.writeAttribute(field.getKey(), field.getValue().toString());
+            }
             w.writeEndElement();
         }
         w.writeEndElement();
-    }
-
-    /**
-     * The tokens each judge reported, by judge name in the order the
-     * criteria name them; a judge several criteria name is one caller.
-     */
-    private static Map<String, Long> judgeTokens(ProbabilisticTestVerdict v) {
-        Map<String, Long> tokens = new LinkedHashMap<>();
-        v.perCriterion().ifPresent(pc -> {
-            for (CriterionRow row : pc.criteria()) {
-                for (JudgeActivity judge : row.judges()) {
-                    if (judge.tokens() > 0) {
-                        tokens.merge(judge.judge(), judge.tokens(), Long::sum);
-                    }
-                }
-            }
-        });
-        return tokens;
     }
 
     private void writeProvenance(XMLStreamWriter w, SpecProvenance prov) throws XMLStreamException {

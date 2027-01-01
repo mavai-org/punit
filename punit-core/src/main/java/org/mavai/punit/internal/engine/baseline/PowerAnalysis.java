@@ -198,7 +198,7 @@ public final class PowerAnalysis {
 
         BaselineLookup lookup = experiment.dispatch(LOOKUP_DISPATCHER);
         BaselineResolver resolver = lookup.corpus()
-                .map(key -> new BaselineResolver(baselineDir, key.service(), key.inputsIdentity()))
+                .map(key -> new BaselineResolver(baselineDir).forAssessment(key))
                 .orElseGet(() -> new BaselineResolver(baselineDir));
         PerCriterionPassRateStatistics stats = resolver.resolve(
                 lookup.serviceContractId(),

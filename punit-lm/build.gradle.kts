@@ -13,6 +13,7 @@ signing {
 
 dependencies {
     api(project(":punit-decl"))
+    testRuntimeOnly(project(":punit-report"))
 }
 
 // ---------------------------------------------------------------------------------
@@ -129,11 +130,21 @@ val obtainMockServer by tasks.registering {
 
 val publishedFormats = project(":punit-decl").layout.buildDirectory.dir("published-formats/formats")
 
+val decisionJudgeCases = publishedFormats.map { it.dir("corpus/decision-judge") }
+tasks.named<ProcessResources>("processTestResources") {
+    dependsOn(":punit-decl:fetchPublishedFormats")
+    from(decisionJudgeCases) { into("decision-judge") }
+}
 // Each package contains one declaration per contract ID, as in a consumer.
 val validOracleCases = publishedFormats.map { it.dir("corpus/valid") }
 val museumPackage = "org/mavai/punit/lm/mockserver/museum"
 tasks.named<ProcessResources>(mockServerTest.processResourcesTaskName) {
     dependsOn(":punit-decl:fetchPublishedFormats")
+    from(decisionJudgeCases) {
+        include("contract.json", "qualification.json")
+        rename { it.replace(".json", ".yaml") }
+        into("org/mavai/punit/lm/mockserver/decision")
+    }
     from(validOracleCases) {
         include("contract-bound-visitor.yaml", "contract-bound-passages.yaml", "contract-bound-mixed-sparse.yaml")
         into(museumPackage)

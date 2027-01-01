@@ -181,8 +181,12 @@ public sealed interface PostconditionResult
      * @param required whether the check is required
      * @param finding which judge, and how the check ended
      */
-    record Judged(String description, boolean required, JudgeFinding finding)
+    record Judged(String description, boolean required, JudgeFinding finding, int checkIndex)
             implements PostconditionResult {
+
+        public Judged(String description, boolean required, JudgeFinding finding) {
+            this(description, required, finding, -1);
+        }
 
         public Judged {
             Objects.requireNonNull(description, "description");

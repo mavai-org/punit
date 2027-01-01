@@ -31,6 +31,29 @@ class AssessmentBaselineResolverTest {
         }
     }
 
+    @Test
+    void decisionJudgeMustHaveTheSameVerifiedBindingOnBothSides() throws Exception {
+        String fixture;
+        try (var stream = getClass().getResourceAsStream("/baselines/assessment-retrieval.yaml")) {
+            fixture = new String(java.util.Objects.requireNonNull(stream).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String prefix = fixture.substring(0, fixture.indexOf("contentFingerprint:"))
+                .replace("covariateProfile:\n", "covariateProfile:\n  judge:checker: aabbccddeeff\n");
+        var profile = CovariateProfile.of(Map.of(AssessmentBaseline.COVARIATE, DIGEST, "judge:checker", "aabbccddeeff"));
+        var binding = Map.of("checker", Map.of("state", "verified", "deployment", "local", "revision", "v1"));
+        var corpus = new org.mavai.punit.api.ServiceContract.AssessmentCorpus("catalogue", INPUTS, binding, java.util.Map.of());
+        var resolver = new BaselineResolver(dir).forAssessment(corpus);
+        for (String stored : List.of("", "state: unresolved", "state: verified, deployment: local, revision: v2",
+                "state: verified, deployment: local, revision: v1")) {
+            String body = prefix + (stored.isEmpty() ? "" : "decisionJudgeIdentity: {checker: {" + stored + "}}\n");
+            Files.writeString(dir.resolve("record.yaml"), body + "contentFingerprint: sha256:"
+                    + org.mavai.punit.internal.util.HashUtils.sha256(body) + "\n");
+            var match = resolver.resolveInputsIdentity(CONTRACT, "local", profile, List.of());
+            assertEquals(stored.endsWith("revision: v1"), match.isPresent(), stored);
+        }
+    }
+
     private static void verify(Path dir, Path producer) throws Exception {
         Path baseline = Files.createDirectory(dir.resolve("foreign")).resolve("record.yaml");
         if (producer == null) {

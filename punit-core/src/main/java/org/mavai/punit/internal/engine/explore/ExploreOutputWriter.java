@@ -14,6 +14,7 @@ import org.mavai.punit.api.spec.PerConfigSummary;
 import org.mavai.punit.api.spec.SampleSummary;
 import org.mavai.punit.internal.engine.emit.EmittedKeys;
 import org.mavai.punit.internal.engine.emit.FailureDistributions;
+import org.mavai.punit.internal.engine.emit.JudgeEvidenceBlocks;
 import org.mavai.punit.internal.engine.emit.LatencySection;
 import org.mavai.punit.internal.engine.emit.ResultProjections;
 import org.yaml.snakeyaml.DumperOptions;
@@ -119,7 +120,9 @@ public final class ExploreOutputWriter {
         root.put("factors", factorsBlock(factorBundle));
         root.put("execution", executionBlock(entry));
         root.put("statistics", statisticsBlock(entry.summary(), criteria));
-        root.put("cost", costBlock(entry.summary()));
+        Map<String, Object> cost = costBlock(entry.summary());
+        JudgeEvidenceBlocks.addTokenRows(cost, entry.summary(), criteria);
+        root.put("cost", cost);
         // Latency block - passing-only percentiles + population
         // indicator. Inserted before resultProjection so the
         // aggregate latency precedes the per-sample timing data.
@@ -241,7 +244,7 @@ public final class ExploreOutputWriter {
             java.util.List<? extends org.mavai.punit.api.criterion.Criterion<?>> criteriaDecls) {
         Map<String, Object> block = new LinkedHashMap<>();
         block.put("observed", summary.passRate());
-        block.put("successes", summary.successes());
+        block.put("successes", summary.passedTrials());
         block.put("failures", summary.failures());
         // Sequence of {condition, count} entries — first-failing-
         // condition attribution over the trials, so entry counts sum
@@ -261,6 +264,7 @@ public final class ExploreOutputWriter {
                 : org.mavai.punit.internal.engine.emit.StandingsBlocks.byCriterion(
                         org.mavai.punit.api.spec.PostconditionStandings.from(
                                 summary, criteriaDecls));
+        var evidence = JudgeEvidenceBlocks.byCriterion(summary, criteriaDecls);
         Map<String, Object> criteria = new LinkedHashMap<>();
         for (org.mavai.punit.api.spec.CriterionSampleCounts counts
                 : summary.criterionSampleCounts()) {
@@ -271,6 +275,12 @@ public final class ExploreOutputWriter {
             }
             row.put("pass", counts.pass());
             row.put("fail", counts.fail());
+            if (evidence.containsKey(counts.criterionId())) {
+                row.put("judgeEvidence", evidence.get(counts.criterionId()));
+            }
+            if (counts.undecided() > 0) {
+                row.put("undecided", counts.undecided());
+            }
             row.put("conditionFail", counts.conditionFail());
             row.put("transformFail", counts.transformFail());
             row.put("applyFail", counts.applyFail());

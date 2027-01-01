@@ -1,0 +1,13 @@
+format: mavai-contract/1
+contract: museum-hours-normative
+service: museum-desk
+criteria:
+  - name: agrees
+    threshold: 0.5
+    judge: reference-checker
+    rubric: {from-input: reference}
+inputs:
+  - input: Wann schließt das Café?
+    values: {reference: "18:00"}
+  - input: Open on Monday?
+    values: {reference: Closed on Mondays.}

@@ -16,6 +16,7 @@ import org.mavai.punit.api.spec.SampleSummary;
 import org.mavai.punit.api.spec.Trial;
 import org.mavai.punit.internal.engine.emit.EmittedKeys;
 import org.mavai.punit.internal.engine.emit.FailureDistributions;
+import org.mavai.punit.internal.engine.emit.JudgeEvidenceBlocks;
 import org.mavai.punit.internal.engine.emit.LatencySection;
 import org.mavai.punit.internal.engine.emit.ResultProjections;
 import org.mavai.punit.internal.engine.emit.StandingsBlocks;
@@ -155,7 +156,9 @@ public final class OptimizeOutputWriter {
             entry.put("execution", executionBlock(ir, iterSummary));
             entry.put("statistics", statisticsBlock(ir, iterSummary, criteria));
             if (iterSummary != null) {
-                entry.put("cost", costBlock(iterSummary));
+                var cost = costBlock(iterSummary);
+                JudgeEvidenceBlocks.addTokenRows(cost, iterSummary, criteria);
+                entry.put("cost", cost);
                 LatencySection.blockFor(iterSummary)
                         .ifPresent(block -> entry.put("latency", block));
                 List<? extends Trial<?, ?>> trials = iterSummary.trials();
@@ -205,6 +208,7 @@ public final class OptimizeOutputWriter {
                     : StandingsBlocks.byCriterion(
                             org.mavai.punit.api.spec.PostconditionStandings.from(
                                     iterSummary, criteria));
+            var evidence = JudgeEvidenceBlocks.byCriterion(iterSummary, criteria);
             Map<String, Object> criteriaBlock = new LinkedHashMap<>();
             for (CriterionSampleCounts c : iterSummary.criterionSampleCounts()) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -214,6 +218,12 @@ public final class OptimizeOutputWriter {
             }
                 row.put("pass", c.pass());
                 row.put("fail", c.fail());
+                if (evidence.containsKey(c.criterionId())) {
+                    row.put("judgeEvidence", evidence.get(c.criterionId()));
+                }
+                if (c.undecided() > 0) {
+                    row.put("undecided", c.undecided());
+                }
                 row.put("conditionFail", c.conditionFail());
                 row.put("transformFail", c.transformFail());
                 Map<String, Object> standings =

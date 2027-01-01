@@ -1,0 +1,16 @@
+format: mavai-contract/1
+contract: optional-fail-within-slack
+service: museum-desk
+criteria:
+  - name: criterion-0
+    threshold: 0.5
+    optional-slack: 1
+    postconditions:
+      - contains: never-in-the-reply
+        optional: true
+      - judge: second-checker
+        rubric: {from-input: reference-0-1}
+inputs:
+  - input: A museum question
+    values:
+      reference-0-1: "optional-fail-within-slack:criterion:0:1"

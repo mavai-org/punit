@@ -154,6 +154,40 @@ class JudgedVerdictRecordTest {
     }
 
     @Test
+    void boundedChoicesSurviveXmlRoundTrip() throws Exception {
+        Judge instrument = new Judge() {
+            int calls;
+            @Override public String name() { return "reference-checker"; }
+            @Override public String fingerprint() { return FINGERPRINT; }
+            @Override public Map<String, String> decisionIdentity() { return Map.of("state", "unresolved"); }
+            @Override public JudgeAnswer judge(JudgeRequest request, TokenTracker tracker) {
+                var choice = switch (calls++ % 10) {
+                    case 1 -> new Judgement.Choice("selected", "fail", new java.math.BigDecimal("0.8"));
+                    case 2 -> new Judgement.Choice("tie", null, null);
+                    default -> new Judgement.Choice("selected", "pass", new java.math.BigDecimal("0.6"));
+                };
+                return JudgeAnswer.fromChoice(choice);
+            }
+        };
+        String xml = recordOf("choice-review", Criteria.meeting().<String>passRate(0.5)
+                .name("agrees").judgedBy(instrument));
+        String rewritten = written(new VerdictXmlReader().read(new ByteArrayInputStream(
+                xml.getBytes(StandardCharsets.UTF_8))));
+        for (String document : List.of(xml, rewritten)) {
+            validate(document, "1.15");
+            Element group = first(parse(document), "choice-check");
+            assertThat(group.getAttribute("total")).isEqualTo("200");
+            assertThat(group.getAttribute("check-index")).isEqualTo("0");
+            assertThat(children(group, "count")).containsExactlyInAnyOrder(
+                    Map.of("cause", "pass", "trials", "160"), Map.of("cause", "fail", "trials", "20"),
+                    Map.of("cause", "tie", "trials", "20"));
+            assertThat(children(group, "example")).hasSize(3);
+            assertThat(first(group, "undecided").getTextContent()).isEqualTo("tie");
+            assertThat(document).doesNotContain("<reasoning>");
+        }
+    }
+
+    @Test
     @DisplayName("a judged criterion that passes: the worked example's row and judge")
     void judgedPass() throws Exception {
         String xml = recordOf("advice-is-safe", Criteria.meeting().<String>passRate(0.95)
@@ -407,9 +441,13 @@ class JudgedVerdictRecordTest {
     }
 
     private void validate(String xml) throws Exception {
+        validate(xml, "1.12");
+    }
+
+    private void validate(String xml, String version) throws Exception {
         SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
         try (InputStream xsd = getClass().getResourceAsStream(
-                "/org/mavai/punit/report/verdict-1.12.xsd")) {
+                "/org/mavai/punit/report/verdict-" + version + ".xsd")) {
             factory.newSchema(new StreamSource(xsd)).newValidator().validate(new StreamSource(
                     new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
         }

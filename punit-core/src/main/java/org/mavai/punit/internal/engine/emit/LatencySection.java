@@ -88,12 +88,12 @@ public final class LatencySection {
      */
     public static Optional<Map<String, Object>> blockFor(SampleSummary<?> summary) {
         long[] sorted = summary.trials().stream()
-                .filter(t -> t.outcome().value() instanceof org.mavai.outcome.Outcome.Ok)
+                .filter(t -> t.outcome().passed())
                 .mapToLong(t -> t.duration().toMillis())
                 .sorted()
                 .toArray();
         return blockFor(summary.passingLatencyResult(), sorted,
-                summary.successes(), summary.total());
+                sorted.length, summary.total());
     }
 
     /** Overload taking pre-sorted passing latencies. */

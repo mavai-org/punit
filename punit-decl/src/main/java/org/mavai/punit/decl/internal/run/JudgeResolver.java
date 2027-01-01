@@ -3,6 +3,9 @@ package org.mavai.punit.decl.internal.run;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
+import org.mavai.punit.api.ServiceContract.AssessmentCorpus;
+import org.mavai.punit.decl.internal.model.ContractDeclaration;
 import org.mavai.punit.decl.ContractConfigurationException;
 import org.mavai.punit.decl.spi.ConfiguredJudge;
 import org.mavai.punit.decl.spi.ConfiguredService;
@@ -18,6 +21,36 @@ final class JudgeResolver {
 
     JudgeResolver(ServicesResolver services) {
         this.services = services;
+    }
+
+    void includeQualification(org.mavai.punit.decl.internal.model.ContractDeclaration declaration) {
+        if (declaration.inputs().stream().anyMatch(input ->
+                input.value() instanceof org.mavai.punit.decl.spi.JudgedExchange)
+                && services.lookup(declaration.service()) instanceof ConfiguredJudge judge
+                && !judge.instrument().decisionIdentity().isEmpty()) {
+            used.put(declaration.service(), judge);
+        }
+    }
+
+    Map<String, Map<String, String>> decisionBindings() {
+        Map<String, Map<String, String>> bindings = new LinkedHashMap<>();
+        used.forEach((name, judge) -> {
+            var identity = judge.instrument().decisionIdentity();
+            if (!identity.isEmpty()) {
+                bindings.put(name, identity);
+            }
+        });
+        return bindings;
+    }
+
+    Optional<AssessmentCorpus> assessmentCorpus(ContractDeclaration declaration) {
+        var bindings = decisionBindings();
+        if (!declaration.hasBoundOperands() && bindings.isEmpty()) return Optional.empty();
+        Map<String, String> factors = new LinkedHashMap<>();
+        used.forEach((name, judge) -> judge.decisionFactors().forEach((key, value) ->
+                factors.put("judge:" + name + ":" + key, value)));
+        return Optional.of(new AssessmentCorpus(declaration.service(), AssessmentIdentity.corpus(declaration),
+                bindings, factors));
     }
 
     /** A resolver for a contract loaded with no services file: every judge is undeclared. */

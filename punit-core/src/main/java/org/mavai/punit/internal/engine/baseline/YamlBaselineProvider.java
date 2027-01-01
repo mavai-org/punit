@@ -24,7 +24,7 @@ public final class YamlBaselineProvider implements BaselineProvider {
     @Override
     public BaselineProvider forContract(org.mavai.punit.api.ServiceContract<?, ?, ?> contract) {
         return contract.assessmentCorpus().<BaselineProvider>map(key -> new YamlBaselineProvider(
-                resolver.forAssessment(key.service(), key.inputsIdentity()))).orElse(this);
+                resolver.forAssessment(key))).orElse(this);
     }
 
     private final BaselineResolver resolver;

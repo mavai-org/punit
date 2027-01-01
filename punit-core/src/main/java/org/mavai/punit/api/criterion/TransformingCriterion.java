@@ -87,6 +87,11 @@ final class TransformingCriterion<O, D> implements Criterion<O> {
     }
 
     @Override
+    public List<JudgeSite> judgeSites(TrialContext trial) {
+        return DirectCriterion.sitesOf(postconditions, trial);
+    }
+
+    @Override
     public List<Judge> judges() {
         return DirectCriterion.judgesOf(postconditions);
     }
