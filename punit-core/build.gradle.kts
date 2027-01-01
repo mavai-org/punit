@@ -65,6 +65,10 @@ dependencies {
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-csv:2.23.1")
 
+    // Validate v2 baselines offline before selection. Networknt uses Jackson 3.
+    implementation("com.networknt:json-schema-validator:3.0.9")
+    implementation("tools.jackson.core:jackson-databind:3.3.1")
+
     // Outcome — result types for contract postconditions
     api("org.mavai:outcome:1.0.0-alpha1")
 
@@ -76,13 +80,6 @@ dependencies {
     // Test
     testImplementation("org.junit.jupiter:junit-jupiter-api")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
-    // JSON Schema validation (draft 2020-12) for the interchange
-    // emitter conformance tests — test-only, never shipped.
-    testImplementation("com.networknt:json-schema-validator:3.0.9")
-    // networknt 3.x validates against Jackson 3 (the tools.jackson line),
-    // distinct from the com.fasterxml Jackson 2 the statistics conformance
-    // tests use above; both are test-only and coexist on the test classpath.
-    testImplementation("tools.jackson.core:jackson-databind:3.3.1")
     testImplementation("org.apache.logging.log4j:log4j-core:2.26.1")
     testRuntimeOnly("org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1")
     // punit-report provides the default VerdictSink (XML) via ServiceLoader;
@@ -187,6 +184,9 @@ val fetchInterchangeCases by tasks.registering {
             }
             copy {
                 from(srcDir) { include("naming-*.yaml", "judge-bindings/**", "mavai-baseline-2.schema.json") }
+                if (!srcDir.resolve("mavai-baseline-2.schema.json").isFile) {
+                    from(srcDir.resolve("../../schema")) { include("mavai-baseline-2.schema.json") }
+                }
                 into(destDir)
             }
             logger.lifecycle("Using local mavai-R interchange cases: $srcDir")

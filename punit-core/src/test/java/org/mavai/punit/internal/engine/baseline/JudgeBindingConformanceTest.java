@@ -102,6 +102,53 @@ class JudgeBindingConformanceTest {
                 bindings, CovariateProfile.of((Map<String, String>) doc.get("covariateProfile")), true);
     }
 
+    @Test void bundledSchemaMatchesPinnedInterchangeRelease() throws IOException {
+        try (var bundled = BaselineV2Schema.class.getResourceAsStream(BaselineV2Schema.RESOURCE);
+                var released = getClass().getResourceAsStream("/interchange/" + BaselineV2Schema.RESOURCE)) {
+            assertThat(bundled).isNotNull();
+            assertThat(released).isNotNull();
+            assertThat(bundled.readAllBytes()).isEqualTo(released.readAllBytes());
+        }
+    }
+
+    @Test void signedInvalidMeasurementCannotContributeSamples() throws IOException {
+        Map<String, Object> reference = new Yaml().load(source("java"));
+        var current = identity(reference);
+        Map<String, Object> invalid = new Yaml().load(candidate("largeCompatible"));
+        invalid.put("confidenceLevel", 2.0);
+        invalid.put("generatedAt", "2027-01-02T00:00:00Z");
+        Path file = Files.writeString(temp.resolve("advice.invalid.yaml"), signed(invalid));
+
+        for (Path target : List.of(file, temp)) {
+            var result = new BaselineResolver(target).forRun(current).lookup("advice",
+                    FactorsFingerprint.of(FactorBundle.empty()), "bernoulli-pass-rate",
+                    PerCriterionPassRateStatistics.class, current.profile(), List.of());
+            assertThat(result.selected()).as(target.toString()).isEmpty();
+            assertThat(result.notes()).anyMatch(note -> note.contains("invalid-record"));
+        }
+
+        Files.writeString(temp.resolve("valid.yaml"), source("java"));
+        var result = new BaselineResolver(temp).forRun(current).lookup("advice",
+                FactorsFingerprint.of(FactorBundle.empty()), "bernoulli-pass-rate",
+                PerCriterionPassRateStatistics.class, current.profile(), List.of());
+        assertThat(result.sourceFile()).contains("valid.yaml");
+        assertThat(result.selected().orElseThrow().byCriterion().get("advice").sampleCount()).isEqualTo(3);
+    }
+
+    @Test void schemaEnforcesBoundsAndNestedFieldsEvenWithValidIntegrity() throws IOException {
+        Map<String, Object> doc = new Yaml().load(source("java"));
+        for (double level : List.of(-0.1, 0.0, 1.0, 2.0)) {
+            doc.put("confidenceLevel", level);
+            assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("invalid-record");
+        }
+        doc.put("confidenceLevel", 0.95);
+        map(doc, "execution").put("samplesPlanned", -1);
+        assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("invalid-record");
+        map(doc, "execution").put("samplesPlanned", 3);
+        map(map(doc, "criteria"), "advice").put("wilsonLowerBound", 1.5);
+        assertThatThrownBy(() -> new BaselineReader().parse(signed(doc))).hasMessageContaining("invalid-record");
+    }
+
     @Test void selectionMatrix() throws IOException {
         List<Map<String, Object>> cases = new Yaml().load(resource("selection.json"));
         assertThat(cases).hasSize(28);

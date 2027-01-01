@@ -23,6 +23,24 @@ Run `git show --stat` on the implementation commit for the changed paths.
   PUnit, checking source files, sample counts and refusal reasons. It also
   rejects duplicate sites and extra instruments after recomputing integrity.
 
+## Validation follow-up (T352)
+
+The verifier reproduced an invalid selection on `ccd9411d` by changing
+`confidenceLevel` to 2.0 and recomputing the content fingerprint. The v2
+reader now applies the bundled draft 2020-12 schema before it projects
+statistics. A test compares the bundled bytes to the pinned release ZIP.
+The validator and its Jackson 3 dependency now ship at runtime. Validation
+requires no network access.
+
+The original probe now refuses explicit lookup with `invalid-record` at
+`/confidenceLevel` and selects `1-valid.yaml` in the mixed directory.
+The automated regression uses a newer invalid 1,000-sample candidate and
+a valid three-sample control. Only the three observations contribute.
+Invalid-only discovery reports the refusal and supplies no statistics.
+Further tests cover both open confidence bounds, negative planned sample
+counts, an out-of-range Wilson bound and declarative judge rename, addition
+and removal before dispatch.
+
 ## Offline replay
 
 With the Gradle dependencies and release ZIPs cached, set
@@ -40,7 +58,7 @@ mkdir -p "$MAVAI_DECISION_RECORDS"
   --tests '*MuseumDecisionJudgeTest*' --rerun-tasks
 ```
 
-All 2,976 tests passed with none skipped (2,054 core, 491 declaration,
+All 2,979 tests passed with none skipped (2,057 core, 491 declaration,
 170 report, 260 LM unit, one museum mock test). Only scripted and local
 mock services were used.
 
@@ -57,23 +75,27 @@ from replay import eligible
 from validate_record import read_record
 root = Path(os.environ["PUNIT_BINDING_EXPORT"])
 files = [*root.glob("*.yaml"), *root.glob("choice/baseline/*.yaml")]
-assert len(files) == 9
+assert len(files) == 10
 for path in files:
     read_record(path.read_bytes())
-reference = next(root.glob("advice.reference*.yaml")).read_bytes()
-current = read_record(reference)
-assert eligible(reference, current)["execution"]["samplesExecuted"] == 100
-try:
-    eligible(next(root.glob("advice.other*.yaml")).read_bytes(), current)
-except ValueError as exc:
-    assert str(exc) == "binding-mismatch"
-else:
-    raise AssertionError("swapped assignments accepted")
+for original, changed in [("advice.reference*.yaml", "advice.other*.yaml"),
+                          ("file.yaml", "file-swap.yaml")]:
+    reference = next(root.glob(original)).read_bytes()
+    swapped = next(root.glob(changed)).read_bytes()
+    current = read_record(reference)
+    assert eligible(reference, current)["execution"]["samplesExecuted"] == 100
+    assert eligible(swapped, read_record(swapped))["execution"]["samplesExecuted"] == 1000
+    try:
+        eligible(swapped, current)
+    except ValueError as exc:
+        assert str(exc) == "binding-mismatch"
+    else:
+        raise AssertionError("swapped assignments accepted")
 PY
 ```
 
 The oracle passed eight positive records and 28 selections, rejected eleven
-invalid records and passed scalar ordering and six declaration cases. All nine
+invalid records and passed scalar ordering and six declaration cases. All ten
 PUnit exports validated. Qualification remained descriptive only.
 
 ## Reader boundary

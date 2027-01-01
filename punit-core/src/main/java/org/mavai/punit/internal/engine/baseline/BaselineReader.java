@@ -234,11 +234,8 @@ public final class BaselineReader {
     private BaselineRecord parseFamily(String yaml, Map<String, Object> root) {
         BaselineIntegrity.verifyFamily(yaml, requireString(root, "contentFingerprint"));
         if (AssessmentBaseline.V2.equals(root.get("schemaVersion"))) {
+            BaselineV2Schema.validate(root);
             JudgeBindings.validate(root);
-            requireDouble(root, "confidenceLevel");
-            var execution = requireMap(root, "execution");
-            requireInt(execution, "samplesPlanned");
-            requireString(execution, "terminationReason");
         }
         int total = requireInt(requireMap(root, "execution"), "samplesExecuted");
         Map<String, PassRateStatistics> rates = new LinkedHashMap<>();

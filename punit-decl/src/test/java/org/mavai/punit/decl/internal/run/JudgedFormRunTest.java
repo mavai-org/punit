@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -164,6 +167,11 @@ class JudgedFormRunTest {
             }
         }
 
+        private static void export(Path source, String name) throws java.io.IOException {
+            String target = System.getenv("PUNIT_BINDING_EXPORT");
+            if (target != null) Files.copy(source, Path.of(target, name), StandardCopyOption.REPLACE_EXISTING);
+        }
+
         @Test
         void swappedJudgesCannotReuseTheBaseline(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
                 throws java.io.IOException {
@@ -176,26 +184,36 @@ class JudgedFormRunTest {
                           echo-service: {type: echo-model, configuration: {prefix: "echo:"}}
                           mentions-aspirin: {type: scripted-judge, configuration: {pass-when: aspirin}}
                           approves: {type: scripted-judge, configuration: {pass-when: approved}}
+                          confirms: {type: scripted-judge, configuration: {pass-when: approved}}
                         """);
                 PUnit.declared("judged-pair").services(services).samples(100).measure();
                 PUnit.declared("judged-pair").services(services).samples(100).assertPasses();
-                if (System.getenv("PUNIT_BINDING_EXPORT") != null) {
-                    try (var files = java.nio.file.Files.list(directory)) {
-                        var baseline = files.filter(f -> !f.equals(services)).findFirst().orElseThrow();
-                        java.nio.file.Files.copy(baseline, java.nio.file.Path.of(System.getenv("PUNIT_BINDING_EXPORT"), "file.yaml"),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
+                Path reference;
+                try (var files = Files.list(directory)) {
+                    reference = files.filter(f -> !f.equals(services)).findFirst().orElseThrow();
                 }
+                export(reference, "file.yaml");
                 int before = asked().size();
 
                 assertThatThrownBy(() -> org.mavai.punit.decl.internal.run.changed.ChangedAssessment
                         .swappedJudges().services(services).samples(100).assertPasses())
                         .hasMessageContaining("judge:mentions-aspirin");
+                for (var variant : List.of(
+                        org.mavai.punit.decl.internal.run.renamed.Pair.run(),
+                        org.mavai.punit.decl.internal.run.added.Pair.run(),
+                        org.mavai.punit.decl.internal.run.removed.Pair.run())) {
+                    assertThatThrownBy(() -> variant.services(services).samples(100).assertPasses())
+                            .hasMessageContaining("binding-mismatch");
+                }
                 assertThat(asked()).hasSize(before);
 
                 // A larger measurement with swapped sites cannot lift the original sample limit.
                 org.mavai.punit.decl.internal.run.changed.ChangedAssessment.swappedJudges()
                         .services(services).samples(1000).measure();
+                try (var files = Files.list(directory)) {
+                    var swap = files.filter(f -> !f.equals(services) && !f.equals(reference)).findFirst().orElseThrow();
+                    export(swap, "file-swap.yaml");
+                }
                 int afterSwap = asked().size();
                 assertThatThrownBy(() -> PUnit.declared("judged-pair").services(services)
                         .samples(101).assertPasses()).hasMessageContaining("TEST_LARGER_THAN_BASELINE");

@@ -1,0 +1,841 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mavai-org/mavai-R/schema/mavai-baseline-2.schema.json",
+  "title": "Family baseline v2 · maintainer review candidate",
+  "description": "Version 2 adds required check-to-judge assignment identity before empirical lookup and sizing. Other baseline identity and integrity requirements continue to apply.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "serviceContractId",
+    "serviceName",
+    "generatedAt",
+    "confidenceLevel",
+    "inputsIdentity",
+    "covariateProfile",
+    "execution",
+    "criteria",
+    "contentFingerprint",
+    "judgeBindings"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schemaVersion": {
+      "const": "mavai-baseline-2",
+      "description": "Schema identity. A baseline stating any other value is refused, not skipped: a baseline is read back, and silently ignoring one reports 'no baseline found' where the truth is 'a baseline exists and cannot be read'."
+    },
+    "serviceContractId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "The measured service contract's stable identity; part of the identity tuple. Free-form — no version scheme is parsed from it.",
+      "$comment": "Replaces the legacy useCaseId wire name (punit, feotest) and baseltest's shortened contractId. Area rule 4."
+    },
+    "serviceName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "The name of the service that was invoked; part of the identity tuple. A service may be the subject of more than one contract, and a contract may exercise more than one service, so neither this nor serviceContractId identifies a record alone.",
+      "$comment": "Area rule 8. punit's methodName and baseltest's provenance.binding are this field under their historical spellings."
+    },
+    "generatedAt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ISO 8601 UTC timestamp of emission. Quote it: YAML 1.1 loaders re-type an unquoted timestamp."
+    },
+    "confidenceLevel": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1,
+      "description": "The confidence level at which every wilsonLowerBound in this document was computed. One level per record. Distinct from criteria.<name>.normativeJudgement.confidence, which is the stipulated judgement's level and need not agree."
+    },
+    "inputsIdentity": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Order-insensitive fingerprint of the input list the run drew from; part of the identity tuple. A different input set is a different Bernoulli stream."
+    },
+    "footprint": {
+      "type": "string",
+      "maxLength": 256,
+      "description": "Derived identity over the contract identity plus the factor keys (the ontology's Footprint). Informational and recomputable: covariateProfile is authoritative and is what resolution compares."
+    },
+    "decisionJudgeIdentity": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "deployment",
+              "revision"
+            ],
+            "properties": {
+              "state": {
+                "const": "verified"
+              },
+              "deployment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "unresolved"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "covariateProfile": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "maxLength": 256
+      },
+      "description": "The resolved covariate values, keyed by covariate name; part of the identity tuple.",
+      "$comment": "Area rule 6 bounds every mapping key."
+    },
+    "factorRecord": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "maxLength": 256
+      },
+      "description": "Run provenance — contract format, resolved service type, binding registry detail, and per-framework context. Never compared by resolution (area rule 7)."
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "samplesPlanned",
+        "samplesExecuted",
+        "terminationReason"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "samplesPlanned": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Trials asked for."
+        },
+        "samplesExecuted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Trials actually run. Replaces the dialects' sampleCount."
+        },
+        "terminationReason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "COMPLETED, or the budget/abort reason. A resolver may refuse a baseline that did not complete."
+        },
+        "budgetOwner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the service or judge whose budget ran out (2026-12-02), stated only when terminationReason is a budget's exhaustion. Absent, the budget was the service under test's."
+        }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "description": "Informational: how each input the run drove presents itself — a file input's document name, a text input's bounded excerpt — for human orientation only. Stated for every input, not only for those that failed: naming some rows and leaving others blank is the asymmetry this block exists to remove. Consumers correlate via inputIndex and must render a document that omits it; nothing here is identity, which stays the inputs fingerprint.",
+      "items": {
+        "type": "object",
+        "required": [
+          "inputIndex",
+          "inputExcerpt"
+        ],
+        "properties": {
+          "inputIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based index into the inputs list — the structural input reference, the same one failureDistribution entries carry."
+          },
+          "inputExcerpt": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Informational bounded excerpt of the input, for human orientation only — consumers correlate via inputIndex."
+          }
+        }
+      }
+    },
+    "criteria": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "maxLength": 256
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/criterion"
+      },
+      "description": "One entry per declared criterion, including the single-criterion case — the criterion's name is part of the result."
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Wall-clock and token totals and averages. Informational.",
+      "properties": {
+        "tokens": {
+          "type": "array",
+          "description": "The token ledger (2026-12-02): one row per caller and model, stored once. Totals per caller and per model are sums a consumer makes. A judge's tokens appear here and nowhere else: totalTokens and avgTokensPerSample describe the service under test only.",
+          "items": {
+            "$ref": "#/$defs/tokenRow"
+          }
+        }
+      }
+    },
+    "latency": {
+      "type": "object",
+      "required": [
+        "basis",
+        "contributingSamples",
+        "totalSamples",
+        "sortedPassingLatenciesMs"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "basis": {
+          "const": "passing-samples",
+          "description": "The population the block describes."
+        },
+        "contributingSamples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalSamples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p50Ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p90Ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p95Ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p99Ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sortedPassingLatenciesMs": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Recorded passing-trial durations, milliseconds, ascending. This vector — not the percentiles — is what a later test consumes to derive a latency bound at its own confidence."
+        }
+      },
+      "description": "Absent as a whole when no sample passed. Each percentile is present iff the emitter's conformance-tested minimum-sample gate admits it; an absent key means 'not stateable at this sample count', never zero.",
+      "$comment": "Companion §12: latency is the one place a denominator legitimately narrows, being conditional on success."
+    },
+    "expiration": {
+      "type": "object",
+      "required": [
+        "expiresInDays"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "expiresInDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The declared window; authoritative."
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "generatedAt + expiresInDays, derived. A reader recomputes rather than trusts it."
+        }
+      },
+      "description": "Absent entirely when the contract declares no window."
+    },
+    "contentFingerprint": {
+      "type": "string",
+      "minLength": 1,
+      "description": "SHA-256 over the document with this field removed. Verified on load in every framework; a mismatch is refused."
+    },
+    "judgeBindings": {
+      "oneOf": [
+        {
+          "title": "Proposed judgeBindings component",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "sites"
+          ],
+          "properties": {
+            "version": {
+              "const": "check-judge/1"
+            },
+            "sites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "criterion",
+                  "slot",
+                  "optional",
+                  "judge",
+                  "fingerprint"
+                ],
+                "properties": {
+                  "criterion": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "optional": {
+                    "type": "boolean"
+                  },
+                  "judge": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "ineligibleReason"
+          ],
+          "properties": {
+            "version": {
+              "const": "check-judge/1"
+            },
+            "ineligibleReason": {
+              "enum": [
+                "heterogeneous-site",
+                "unresolved-declaration",
+                "unproved-applicability"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "judgeEvidenceGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judge",
+        "fingerprint",
+        "checkIndex",
+        "total",
+        "examples",
+        "counts"
+      ],
+      "properties": {
+        "judge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checkIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "examples": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "trial",
+              "inputIndex",
+              "evidence"
+            ],
+            "properties": {
+              "trial": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "inputIndex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "evidence": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "outcome",
+                      "reasoning"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "language-model"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "pass",
+                          "fail",
+                          "undecided"
+                        ]
+                      },
+                      "reasoning": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "outcome",
+                      "cause",
+                      "label",
+                      "probability"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "choice"
+                      },
+                      "outcome": {
+                        "const": "pass"
+                      },
+                      "cause": {
+                        "const": "selected"
+                      },
+                      "label": {
+                        "const": "pass"
+                      },
+                      "probability": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "outcome",
+                      "cause",
+                      "label",
+                      "probability"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "choice"
+                      },
+                      "outcome": {
+                        "const": "fail"
+                      },
+                      "cause": {
+                        "const": "selected"
+                      },
+                      "label": {
+                        "const": "fail"
+                      },
+                      "probability": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "outcome",
+                      "cause",
+                      "label",
+                      "probability"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "choice"
+                      },
+                      "outcome": {
+                        "const": "undecided"
+                      },
+                      "cause": {
+                        "const": "selected"
+                      },
+                      "label": {
+                        "const": "cannot-judge"
+                      },
+                      "probability": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "outcome",
+                      "cause"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "choice"
+                      },
+                      "outcome": {
+                        "const": "undecided"
+                      },
+                      "cause": {
+                        "enum": [
+                          "tie",
+                          "abstained",
+                          "unusable-response",
+                          "unreachable",
+                          "client-deadline",
+                          "peer-timeout",
+                          "server-error",
+                          "rate-limited"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "pass",
+              "fail",
+              "cannot-judge",
+              "tie",
+              "abstained",
+              "unusable-response",
+              "unreachable",
+              "client-deadline",
+              "peer-timeout",
+              "server-error",
+              "rate-limited",
+              "skipped"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "tokenRow": {
+      "type": "object",
+      "required": [
+        "caller",
+        "kind",
+        "model"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "caller": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the service or judge that made the calls."
+        },
+        "kind": {
+          "enum": [
+            "service",
+            "judge"
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The provider, where one is known."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model, or `unnamed` where the caller reports tokens without naming one."
+        },
+        "input": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens."
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Output tokens."
+        },
+        "unsplit": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tokens reported as one number, with no split into input and output."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "input",
+            "output"
+          ]
+        },
+        {
+          "required": [
+            "unsplit"
+          ]
+        }
+      ]
+    },
+    "deliveryCause": {
+      "enum": [
+        "unreachable",
+        "client-deadline",
+        "peer-timeout",
+        "server-error",
+        "unusable-response",
+        "rate-limited"
+      ],
+      "description": "Why a delivery failed, from a closed vocabulary — no emitter states a cause it cannot know. `unreachable`: no response at all (name resolution, refused connection). `client-deadline`: the framework's own stated deadline elapsed — it stopped waiting. `peer-timeout`: the peer stated that it timed out, which is a different fact from the one above and must not be conflated with it. `server-error`: the service answered that it is failing. `unusable-response`: a delivered body carrying nothing to judge. `rate-limited`: the service answered HTTP 429 (added 2026-12-02; a failed delivery for every service, where it used to abort the run)."
+    },
+    "criterion": {
+      "type": "object",
+      "required": [
+        "mode",
+        "trials",
+        "successes"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "judgeEvidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/judgeEvidenceGroup"
+          }
+        },
+        "mode": {
+          "enum": [
+            "inferential",
+            "observational"
+          ],
+          "description": "Companion §1.5. An observational criterion estimates no proportion: it states neither observedPassRate nor wilsonLowerBound.",
+          "$comment": "Companion §1.4.5a, §412."
+        },
+        "procedure": {
+          "enum": [
+            "REGRESSION",
+            "COMPLIANCE"
+          ],
+          "description": "The inferential procedure. Absent for observational criteria."
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The rate's denominator, always the full sampling size — equal to execution.samplesExecuted. Every trial counts: a trial that produced no testable value is a FAIL like any other, distinguished by its reason and never excluded.",
+          "$comment": "Companion §1.4.5a: n_c is simply the size N of the sampling. There is no per-criterion denominator policy, no enum to choose, and no exclusion of unproducible trials (changelog entries 7 and 8, 2026-05)."
+        },
+        "successes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Trials this criterion judged a PASS. successes <= trials."
+        },
+        "undecided": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "On a criterion with a judged postcondition (2026-12-02): trials on which a judge gave no verdict. Never counted among the failures: the failed trials are trials - successes - undecided. Absent means 0."
+        },
+        "undecidedByCause": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The undecided count by cause; the two sum to undecided.",
+          "properties": {
+            "cannot-judge": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The judge's own verdict."
+            },
+            "judge-undelivered": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "No usable judgement arrived."
+            }
+          }
+        },
+        "observedPassRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "successes / trials, as stated. Present iff mode is inferential."
+        },
+        "wilsonLowerBound": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "The one-sided Wilson lower bound over this criterion's own successes and trials at the record's confidenceLevel — a characterisation of the recorded evidence, never an acceptance threshold, and never read by a resolver or by threshold derivation. null when trials is 0. Emitted unconditionally at any trials >= 1; whether it is shown is the consumer's ruling.",
+          "$comment": "Companion §2.3.1 / §3.3 (one-sided construction, alpha-doubling). NOT the §3.4 test-time threshold: the two coincide at equal n for an ordinary baseline but not at a perfect one, where §4.3.2's two-step applies on the test side only."
+        },
+        "failureDistribution": {
+          "type": "array",
+          "description": "Failure attribution, the same entry shape as mavai-explore-1. Counts sum to trials - successes.",
+          "items": {
+            "type": "object",
+            "required": [
+              "condition",
+              "count"
+            ],
+            "additionalProperties": true,
+            "allOf": [
+              {
+                "$comment": "A delivery entry's condition is drawn from the closed cause vocabulary, never a free-text message: a cause that is not groupable is not countable, and one that is not bounded is not an identity.",
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "delivery"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "condition": {
+                      "$ref": "#/$defs/deliveryCause"
+                    }
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "condition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The violating condition's bounded identity as the contract declares it — never embedding input or response content (area rule 6). On a delivery-kind entry this is the delivery cause instead, drawn from the closed vocabulary: there is no declared condition to name when nothing was delivered to judge."
+              },
+              "kind": {
+                "enum": [
+                  "evaluated",
+                  "delivery"
+                ],
+                "description": "Whether these trials were judged and found wanting (evaluated), or never delivered a response to judge (delivery). Absent in pre-amendment emissions — a consumer renders absence as not stated, never as evaluated.",
+                "$comment": "Orthogonal to `reason`, which is the Companion's §1.4.5a diagnostic axis over trials that WERE evaluated. A delivery entry states no reason: it never reached evaluation, so neither axis value is true of it, and widening that enum instead of adding this field would have put a transport fact on a companion-owned axis."
+              },
+              "reason": {
+                "enum": [
+                  "condition",
+                  "transform/no-value"
+                ],
+                "description": "Why the trial failed: the postcondition was evaluated and did not hold, or no testable value could be produced. Diagnostic only — it never changes the arithmetic.",
+                "$comment": "Companion §1.4.5a mandates this breakdown: the transparent-statistics output exposes the FAILs by reason, and a high transform/no-value share is itself a signal to read before the pass rate."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "inputIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero-based structural input reference; the input value itself is never serialised as identity."
+              },
+              "inputExcerpt": {
+                "type": "string",
+                "maxLength": 256,
+                "description": "Bounded excerpt of the driving input, for human orientation only."
+              }
+            }
+          }
+        },
+        "normativeJudgement": {
+          "type": "object",
+          "required": [
+            "state",
+            "stipulatedThreshold",
+            "confidence"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "state": {
+              "type": "string",
+              "minLength": 1
+            },
+            "stipulatedThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "confidence": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "feasibleMinimumSamples": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "How the recorded evidence stood against the criterion's stipulated threshold at measure time. Documentary only — no resolver and no threshold derivation reads it. Its confidence is the stipulated judgement's level and need not equal the record's confidenceLevel."
+        },
+        "standings": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "The criterion's descriptive per-(input, check) postcondition standings — identical in shape to mavai-explore-1's standings block, which is its canonical definition. Counts and observed fractions only; never an interval, a threshold, or per-check verdict vocabulary."
+        }
+      }
+    }
+  }
+}

@@ -52,6 +52,8 @@ module org.mavai.punit.core {
     requires org.apache.commons.numbers.gamma;
     requires org.apache.commons.numbers.fraction;
     requires org.yaml.snakeyaml;
+    requires com.networknt.schema;
+    requires tools.jackson.databind;
     requires com.fasterxml.jackson.databind;
     requires com.fasterxml.jackson.dataformat.csv;
     requires org.apache.logging.log4j;

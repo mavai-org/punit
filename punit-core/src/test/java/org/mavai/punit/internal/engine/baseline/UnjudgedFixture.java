@@ -44,8 +44,13 @@ public final class UnjudgedFixture {
                         "wilsonLowerBound", new BinomialProportionEstimator().lowerBound(successes, n, 0.95)));
             });
         }
-        root.put("criteria", criteria);
         var latency = record.latencyIndicator();
+        if (criteria.isEmpty() && latency.hasData()) {
+            // A latency-only fixture still has a declared criterion, without an inferred pass rate.
+            criteria.put("latency", Map.of("mode", "observational", "trials", latency.totalSamples(),
+                    "successes", latency.contributingSamples()));
+        }
+        root.put("criteria", criteria);
         LatencySection.blockFor(latency.passingPercentiles(), latency.sortedPassingLatenciesMs(),
                 latency.contributingSamples(), latency.totalSamples()).ifPresent(value -> root.put("latency", value));
         String body = BaselineWriter.yaml().dump(root);
