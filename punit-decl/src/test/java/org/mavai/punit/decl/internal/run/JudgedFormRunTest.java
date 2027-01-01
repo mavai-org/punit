@@ -165,6 +165,31 @@ class JudgedFormRunTest {
         }
 
         @Test
+        void swappedJudgesCannotReuseTheBaseline(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+                throws java.io.IOException {
+            String old = System.setProperty("punit.baseline.dir", directory.toString());
+            try {
+                var services = directory.resolve("services.yaml");
+                java.nio.file.Files.writeString(services, """
+                        format: mavai-services/1
+                        services:
+                          echo-service: {type: echo-model, configuration: {prefix: "echo:"}}
+                          mentions-aspirin: {type: scripted-judge, configuration: {pass-when: aspirin}}
+                          approves: {type: scripted-judge, configuration: {pass-when: approved}}
+                        """);
+                PUnit.declared("judged-pair").services(services).samples(100).measure();
+                PUnit.declared("judged-pair").services(services).samples(100).assertPasses();
+
+                assertThatThrownBy(() -> org.mavai.punit.decl.internal.run.changed.ChangedAssessment
+                        .swappedJudges().services(services).samples(100).assertPasses())
+                        .hasMessageContaining("judge:mentions-aspirin");
+            } finally {
+                if (old == null) System.clearProperty("punit.baseline.dir");
+                else System.setProperty("punit.baseline.dir", old);
+            }
+        }
+
+        @Test
         @DisplayName("a changed judge is a different instrument: its baseline is not used, and the notice names the judge")
         void changedJudgeDoesNotMatch(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
             System.setProperty("punit.baseline.dir", directory.toString());

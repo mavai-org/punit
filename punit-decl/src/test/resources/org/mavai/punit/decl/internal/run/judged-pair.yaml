@@ -1,0 +1,10 @@
+format: mavai-contract/1
+contract: judged-pair
+service: echo-service
+criteria:
+  - name: advice
+    postconditions:
+      - judge: mentions-aspirin
+      - judge: approves
+inputs:
+  - "Is aspirin approved?"
