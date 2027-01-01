@@ -1,0 +1,14 @@
+format: mavai-contract/1
+contract: museum-mixed-judges
+service: museum-desk
+criteria:
+  - name: agrees
+    threshold: 0.5
+    judge: reference-checker
+    rubric: {from-input: reference}
+  - name: clear
+    threshold: 0.5
+    judge: clarity
+inputs:
+  - input: Open on Monday?
+    values: {reference: Closed on Mondays.}

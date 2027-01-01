@@ -16,7 +16,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 
-import org.mavai.outcome.Outcome;
 import org.mavai.punit.api.FactorBundle;
 import org.mavai.punit.api.InputSupplier;
 import org.mavai.punit.api.LatencyResult;
@@ -198,7 +197,7 @@ public final class BaselineEmitter {
         // the criterion-name "percentile-latency" so the
         // PercentileLatency criterion's lookup path keeps working.
         // Sourced from passingLatencyResult: only samples whose
-        // contract evaluated to Outcome.ok contribute. The
+        // contract passed every applicable criterion contribute. The
         // legacy YAML emission of this entry under
         // statistics.percentile-latency is retired; the data lives
         // canonically in the top-level latency: block, and the
@@ -208,7 +207,7 @@ public final class BaselineEmitter {
         long[] sortedPassingMs = sortedPassingLatenciesMs(summary);
         if (passingForCriterion.sampleCount() > 0) {
             stats.put("percentile-latency",
-                    new LatencyStatistics(passingForCriterion, sortedPassingMs, summary.successes()));
+                    new LatencyStatistics(passingForCriterion, sortedPassingMs, sortedPassingMs.length));
         }
 
         // The resolved covariate profile is part of the baseline's
@@ -228,12 +227,12 @@ public final class BaselineEmitter {
         LatencyResult passing = summary.passingLatencyResult();
         LatencyIndicator latencyIndicator = passing.sampleCount() == 0
                 ? LatencyIndicator.empty()
-                : new LatencyIndicator(passing, sortedPassingMs, summary.successes(), total);
+                : new LatencyIndicator(passing, sortedPassingMs, sortedPassingMs.length, total);
 
         BaselineRecord record = new BaselineRecord(
                 serviceContractId,
                 corpus.map(ServiceContract.AssessmentCorpus::service).orElse(experimentId),
-                factorsFingerprint,
+                corpus.isPresent() ? AssessmentBaseline.FAMILY_FACTORS : factorsFingerprint,
                 inputsIdentity,
                 total,
                 Instant.now(),
@@ -244,8 +243,8 @@ public final class BaselineEmitter {
                 judgeNormativeCriteria(serviceContract, summary),
                 Optional.of(PostconditionStandings.from(
                         summary, serviceContract.effectiveCriteria())));
-        String yaml = profile.get(AssessmentBaseline.COVARIATE).isPresent()
-                ? AssessmentBaseline.encode(record, cfg, summary, serviceContract.effectiveCriteria())
+        String yaml = corpus.isPresent() || profile.get(AssessmentBaseline.COVARIATE).isPresent()
+                ? AssessmentBaseline.encode(record, cfg, summary, serviceContract.effectiveCriteria(), corpus)
                 : new BaselineWriter().toYaml(record);
         sink.accept(record.filename(), yaml);
         return record;
@@ -316,6 +315,11 @@ public final class BaselineEmitter {
                         counts.total(),
                         posture.threshold().getAsDouble(),
                         confidence);
+        if (counts.undecided() > 0 && judgement.state() != NormativeJudgementEvaluator.judge(
+                counts.pass() + counts.undecided(), counts.total(), posture.threshold().getAsDouble(),
+                confidence).state()) {
+            return Optional.empty();
+        }
         return Optional.of(new NormativeJudgement(
                 criterion.id(), judgement, contractRefFor(posture)));
     }
@@ -386,7 +390,7 @@ public final class BaselineEmitter {
      */
     private static long[] sortedPassingLatenciesMs(SampleSummary<?> summary) {
         long[] arr = summary.trials().stream()
-                .filter(t -> t.outcome().value() instanceof Outcome.Ok)
+                .filter(t -> t.outcome().passed())
                 .mapToLong(t -> t.duration().toMillis())
                 .toArray();
         Arrays.sort(arr);

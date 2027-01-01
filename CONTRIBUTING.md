@@ -72,5 +72,7 @@ set `MAVAI_MOCK_LM_BIN` to its path:
 MAVAI_MOCK_LM_BIN=/path/to/mavai-mock-lm ./gradlew :punit-lm:mockServerTest
 ```
 
+The System One museum checks use the released `mavai-mock-lm` 0.2.0 executable. Install it with `cargo install --locked --version '=0.2.0' mavai-mock-lm`, or set `MAVAI_DECISION_MOCK_BIN` to an existing copy. The tests check the version and send all requests to the loopback server.
+
 A build that cannot obtain the server fails and says why; these tests are
 never skipped.

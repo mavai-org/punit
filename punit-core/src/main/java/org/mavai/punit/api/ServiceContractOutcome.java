@@ -94,8 +94,16 @@ public record ServiceContractOutcome<I, O>(
      * neither for the service nor against it.
      */
     public boolean undecided() {
-        return value().isOk() && criterionSampleResults.stream().anyMatch(
-                c -> c.outcome() == CriterionSampleOutcome.UNDECIDED);
+        return value().isOk() && hasUndecidedCriterion();
+    }
+
+    /** Whether the trial delivered a response and passed every applicable criterion. */
+    public boolean passed() {
+        return value().isOk() && !hasUndecidedCriterion();
+    }
+
+    private boolean hasUndecidedCriterion() {
+        return criterionSampleResults.stream().anyMatch(c -> c.outcome() == CriterionSampleOutcome.UNDECIDED);
     }
 
     /**

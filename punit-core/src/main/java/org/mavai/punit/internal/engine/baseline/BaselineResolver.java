@@ -98,6 +98,7 @@ public final class BaselineResolver {
     private final Path baselineDir;
     private final BaselineReader reader;
 
+    private final Map<String, Map<String, String>> decisionJudges;
     private final String serviceName;
     private final String inputsIdentity;
 
@@ -106,18 +107,20 @@ public final class BaselineResolver {
     }
 
     BaselineResolver(Path baselineDir, BaselineReader reader) {
-        this(baselineDir, reader, null, null);
+        this(baselineDir, reader, null, null, Map.of());
     }
 
-    BaselineResolver forAssessment(String serviceName, String inputsIdentity) {
-        return new BaselineResolver(baselineDir, reader, serviceName, inputsIdentity);
+    BaselineResolver forAssessment(org.mavai.punit.api.ServiceContract.AssessmentCorpus corpus) {
+        return new BaselineResolver(baselineDir, reader, corpus.service(), corpus.inputsIdentity(), corpus.decisionJudges());
     }
 
     public BaselineResolver(Path directory, String serviceName, String inputsIdentity) {
-        this(directory, new BaselineReader(), Objects.requireNonNull(serviceName), Objects.requireNonNull(inputsIdentity));
+        this(directory, new BaselineReader(), Objects.requireNonNull(serviceName), Objects.requireNonNull(inputsIdentity), Map.of());
     }
 
-    private BaselineResolver(Path baselineDir, BaselineReader reader, String serviceName, String inputsIdentity) {
+    private BaselineResolver(Path baselineDir, BaselineReader reader, String serviceName, String inputsIdentity,
+            Map<String, Map<String, String>> decisionJudges) {
+        this.decisionJudges = decisionJudges;
         this.serviceName = serviceName;
         this.inputsIdentity = inputsIdentity;
         this.baselineDir = Objects.requireNonNull(baselineDir, "baselineDir");
@@ -377,13 +380,10 @@ public final class BaselineResolver {
         if (!Files.isDirectory(baselineDir)) {
             return EnumeratedBaselines.empty();
         }
-        if (profile.get(AssessmentBaseline.COVARIATE).isPresent()) {
-            if (serviceName == null) {
-                return EnumeratedBaselines.empty();
-            }
+        if (serviceName != null) {
             return assessmentCandidates(serviceContractId, profile);
         }
-        if (serviceName != null) {
+        if (profile.get(AssessmentBaseline.COVARIATE).isPresent()) {
             return EnumeratedBaselines.empty();
         }
         String prefix = serviceContractId + ".";
@@ -397,7 +397,7 @@ public final class BaselineResolver {
                             p.getFileName().toString(), prefix, factorsSegment, yamlExt))
                     .forEach(p -> {
                         BaselineReader.LoadedBaseline loaded = loadUnchecked(p);
-                        if (loaded.record().covariateProfile().get(AssessmentBaseline.COVARIATE).isPresent()) {
+                        if (loaded.record().hasFamilyIdentity()) {
                             return;
                         }
                         records.add(loaded.record());
@@ -448,7 +448,7 @@ public final class BaselineResolver {
             for (Path path : paths.filter(Files::isRegularFile)
                     .filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml"))
                     .sorted().toList()) {
-                reader.matchingAssessment(path, contract, serviceName, inputsIdentity, profile).ifPresent(record -> {
+                reader.matchingAssessment(path, contract, serviceName, inputsIdentity, profile, decisionJudges).ifPresent(record -> {
                     records.add(record);
                     sources.put(record, baselineDir.relativize(path).toString());
                 });

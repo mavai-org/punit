@@ -85,6 +85,11 @@ class FormatConformanceTest {
             return true;
         }
 
+        @BindingFactory("fixture-desk")
+        Function<String, String> desk() {
+            return input -> "We close at six.";
+        }
+
         @BindingFactory("triage")
         Function<String, String> triage(String tone, double certainty) {
             return request -> "category: billing";
@@ -205,6 +210,7 @@ class FormatConformanceTest {
                     "`max-iterations:` must be a positive integer"),
             Map.entry("optimization-id-shape", "letters, digits, dots"),
             Map.entry("type-unresolved", "unknown `type:"),
+            Map.entry("decision-judge-profile", "which is not a judge"),
             Map.entry("decision-configuration", "decision-model:"),
             Map.entry("exploration-duplicate-point", "distinct covariate point"),
             Map.entry("optimization-duplicate-id", "is already used"),

@@ -18,6 +18,7 @@ import org.mavai.punit.api.criterion.CriterionSampleResult;
 import org.mavai.punit.api.criterion.TrialContext;
 import org.mavai.punit.api.judge.Judge;
 import org.mavai.punit.api.judge.JudgeFinding;
+import org.mavai.punit.api.judge.JudgeAnswer.Usage;
 
 /**
  * What one judge did within one criterion over a run. The five counts
@@ -69,7 +70,17 @@ public record JudgeActivity(
         int failedElided,
         boolean retrying,
         int retries,
-        long tokens) {
+        long tokens,
+        List<ChoiceCheckEvidence> choiceChecks, Map<String, Usage> usageByModel) {
+
+    /** Activity of a judge without choice evidence. */
+    public JudgeActivity(String judge, String fingerprint, int passed, int failed, int cannotJudge,
+            int undelivered, int skipped, Map<DeliveryCause, Integer> undeliveredByCause,
+            List<Error> errors, int errorsElided, List<FailedTrial> failedTrials, int failedElided,
+            boolean retrying, int retries, long tokens) {
+        this(judge, fingerprint, passed, failed, cannotJudge, undelivered, skipped, undeliveredByCause,
+                errors, errorsElided, failedTrials, failedElided, retrying, retries, tokens, List.of(), Map.of());
+    }
 
     /** How many errors, and how many failed trials, a record states in full. */
     public static final int CAP = 3;
@@ -124,6 +135,8 @@ public record JudgeActivity(
         byToken.putAll(undeliveredByCause);
         undeliveredByCause = Collections.unmodifiableMap(byToken);
         errors = List.copyOf(Objects.requireNonNull(errors, "errors"));
+        choiceChecks = List.copyOf(choiceChecks);
+        usageByModel = Map.copyOf(usageByModel);
         failedTrials = List.copyOf(Objects.requireNonNull(failedTrials, "failedTrials"));
     }
 
@@ -150,18 +163,18 @@ public record JudgeActivity(
         return new JudgeActivity(judge, fingerprint, passed, failed, cannotJudge,
                 undelivered + 1, skipped, undeliveredByCause, withStop,
                 stated ? errorsElided : errorsElided + 1, failedTrials, failedElided,
-                retrying, retries, tokens);
+                retrying, retries, tokens, choiceChecks, usageByModel);
     }
 
     /**
      * What each judge the criterion names did over the summary's trials,
      * in the order the criterion first names them.
      */
-    static List<JudgeActivity> of(Criterion<?> criterion, SampleSummary<?> summary) {
+    public static List<JudgeActivity> of(Criterion<?> criterion, SampleSummary<?> summary) {
         Map<String, Tally> tallies = new LinkedHashMap<>();
         for (Judge judge : criterion.judges()) {
             tallies.computeIfAbsent(judge.name(),
-                    name -> new Tally(judge.fingerprint(), judge.attempts() > 1));
+                    name -> new Tally(judge));
         }
         if (tallies.isEmpty()) {
             return List.of();
@@ -201,8 +214,14 @@ public record JudgeActivity(
             // The criterion's checks never ran: the service delivered
             // nothing, or the value to check could not be derived. Only
             // the judges whose checks apply to the input were not asked.
-            for (Judge judge : judgesFor(criterion, trial)) {
-                tallies.get(judge.name()).skipped++;
+            TrialContext input = trial.outcome().contract() == null ? null
+                    : TrialContext.of(trial.outcome().contract(), trial.input(), () -> "");
+            for (var site : criterion.judgeSites(input)) {
+                Tally tally = tallies.get(site.judge().name());
+                tally.skipped++;
+                if (tally.choice) {
+                    tally.check(site.index()).skip();
+                }
             }
             return;
         }
@@ -218,14 +237,21 @@ public record JudgeActivity(
             if (tally == null) {
                 continue;
             }
+            if (tally.choice) {
+                tally.check(check.checkIndex()).record(finding, ordinal + 1, trial.inputIndex());
+            }
             tally.retries += finding.retries();
             tally.tokens += finding.tokens();
+            if (finding.usage() != null) {
+                tally.usage.merge(finding.usage().model(), finding.usage(), Usage::plus);
+            }
             switch (finding.ending()) {
                 case JudgeFinding.Ending.Passed ignored -> tally.passed++;
                 case JudgeFinding.Ending.Failed failed -> {
                     tally.failed++;
-                    tally.failedTrials.add(new FailedTrial(ordinal, trial.inputIndex(),
-                            failed.reason().message()));
+                    if (!tally.choice) {
+                        tally.failedTrials.add(new FailedTrial(ordinal, trial.inputIndex(), failed.reason().message()));
+                    }
                 }
                 case JudgeFinding.Ending.CannotJudge ignored -> tally.cannotJudge++;
                 case JudgeFinding.Ending.Undelivered undelivered -> {
@@ -254,9 +280,18 @@ public record JudgeActivity(
         final List<Error> errors = new ArrayList<>();
         final List<FailedTrial> failedTrials = new ArrayList<>();
 
-        Tally(String fingerprint, boolean retrying) {
-            this.fingerprint = fingerprint;
-            this.retrying = retrying;
+        final boolean choice;
+        final Map<String, Usage> usage = new TreeMap<>();
+        final Map<Integer, ChoiceCheckEvidence.Builder> checks = new TreeMap<>();
+
+        Tally(Judge judge) {
+            this.fingerprint = judge.fingerprint();
+            this.retrying = judge.attempts() > 1;
+            this.choice = !judge.decisionIdentity().isEmpty();
+        }
+
+        ChoiceCheckEvidence.Builder check(int index) {
+            return checks.computeIfAbsent(index, ChoiceCheckEvidence.Builder::new);
         }
 
         JudgeActivity toActivity(String judge) {
@@ -266,7 +301,8 @@ public record JudgeActivity(
                     Math.max(0, errors.size() - CAP),
                     failedTrials.subList(0, Math.min(CAP, failedTrials.size())),
                     Math.max(0, failedTrials.size() - CAP),
-                    retrying, retrying ? retries : 0, tokens);
+                    retrying, retrying ? retries : 0, tokens, checks.values().stream()
+                            .map(ChoiceCheckEvidence.Builder::build).toList(), usage);
         }
     }
 }

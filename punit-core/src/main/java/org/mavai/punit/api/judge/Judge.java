@@ -32,6 +32,11 @@ public interface Judge {
      */
     String fingerprint();
 
+    /** Pre-dispatch binding of a decision judge. Other judge families have no such binding. */
+    default java.util.Map<String, String> decisionIdentity() {
+        return java.util.Map.of();
+    }
+
     /**
      * Judges one response.
      *

@@ -223,7 +223,7 @@ public record BaselineRecord(
      * continue to match.
      */
     public String filename() {
-        if (covariateProfile.get(AssessmentBaseline.COVARIATE).isPresent()) {
+        if (hasFamilyIdentity()) {
             return AssessmentBaseline.filename(this);
         }
         StringBuilder name = new StringBuilder()
@@ -233,5 +233,9 @@ public record BaselineRecord(
             name.append('-').append(hash);
         }
         return name.append(".yaml").toString();
+    }
+    boolean hasFamilyIdentity() {
+        return AssessmentBaseline.FAMILY_FACTORS.equals(factorsFingerprint)
+                || covariateProfile.get(AssessmentBaseline.COVARIATE).isPresent();
     }
 }

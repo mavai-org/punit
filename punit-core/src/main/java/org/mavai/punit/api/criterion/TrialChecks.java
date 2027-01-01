@@ -127,7 +127,9 @@ final class TrialChecks {
         };
         return new PostconditionResult.Judged(description, required,
                 new JudgeFinding(judge.name(), ending, answered.attempts(),
-                        answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens()));
+                        answered.status().orElse(JudgeFinding.NO_STATUS), tracker.totalTokens(),
+                        answered.choice().orElse(null),
+                        answered.usage().orElse(null)));
     }
 
     /** The result of a judged check for a trial in which the judge was not asked. */

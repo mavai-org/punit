@@ -34,6 +34,9 @@ jobs:
       - name: Publish to local Maven repository
         run: ./gradlew publishToMavenLocal -Psigning.skip=true
 
+      - name: Install the pinned System One loopback mock
+        run: cargo install --locked --version '=0.2.0' mavai-mock-lm
+
       - name: Build with Gradle
         run: ./gradlew build
 

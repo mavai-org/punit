@@ -143,7 +143,12 @@ public record SampleSummary<OT>(
     /** Observed pass rate; {@code NaN} when no samples executed. */
     public double passRate() {
         int t = total();
-        return t == 0 ? Double.NaN : (double) successes / (double) t;
+        return t == 0 ? Double.NaN : (double) passedTrials() / (double) t;
+    }
+
+    /** Delivered trials for which every applicable criterion passed. */
+    public int passedTrials() {
+        return successes - Math.toIntExact(outcomes.stream().filter(ServiceContractOutcome::undecided).count());
     }
 
     /** True when the sample loop was stopped by budget exhaustion. */

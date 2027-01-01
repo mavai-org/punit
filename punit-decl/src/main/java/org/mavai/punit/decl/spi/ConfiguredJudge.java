@@ -20,6 +20,16 @@ public interface ConfiguredJudge extends ConfiguredService {
     /** The judge as an instrument, under the service's declared name. */
     Judge instrument();
 
+    /** Descriptive settings recorded for a decision judge, outside baseline matching. */
+    default java.util.Map<String, String> decisionFactors() {
+        return java.util.Map.of();
+    }
+
+    /** Whether this judge can also take an ordinary text state as a decision service. */
+    default boolean acceptsTextState() {
+        return false;
+    }
+
     /**
      * A remark on the declaration that refuses nothing and is worth
      * the author's attention: a legal judge that is most likely a

@@ -212,6 +212,9 @@ class JudgedTrialsEngineIntegrationTest {
         Experiment spec = measure(contract, ExceptionPolicy.FAIL_SAMPLE, "Can children take aspirin?");
         var summary = spec.lastSummary().orElseThrow();
 
+        assertThat(summary.passingLatencyResult().sampleCount()).isEqualTo(7);
+        assertThat(org.mavai.punit.internal.engine.emit.LatencySection.blockFor(summary).orElseThrow())
+                .containsEntry("contributingSamples", 7);
         assertThat(summary.criterionSampleCounts()).singleElement().satisfies(counts -> {
             assertThat(counts.pass()).isEqualTo(7);
             assertThat(counts.fail()).isEqualTo(1);

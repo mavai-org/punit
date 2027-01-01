@@ -1,0 +1,22 @@
+format: mavai-contract/1
+contract: definite-failure
+service: museum-desk
+criteria:
+  - name: criterion-0
+    threshold: 0.5
+    postconditions:
+      - judge: reference-checker
+        rubric: {from-input: reference-0-0}
+      - judge: second-checker
+        rubric: {from-input: reference-0-1}
+  - name: criterion-1
+    threshold: 0.5
+    postconditions:
+      - judge: second-checker
+        rubric: {from-input: reference-1-0}
+inputs:
+  - input: A museum question
+    values:
+      reference-0-0: "definite-failure:criterion:0:0"
+      reference-0-1: "definite-failure:criterion:0:1"
+      reference-1-0: "definite-failure:criterion:1:0"

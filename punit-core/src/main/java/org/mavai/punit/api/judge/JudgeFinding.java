@@ -22,7 +22,12 @@ import org.mavai.outcome.Failure;
  * @param tokens the tokens the judge reported for this trial's
  *     judgement, 0 where it reported none
  */
-public record JudgeFinding(String judge, Ending ending, int attempts, int httpStatus, long tokens) {
+public record JudgeFinding(String judge, Ending ending, int attempts, int httpStatus, long tokens,
+        Judgement.Choice choice, JudgeAnswer.Usage usage) {
+
+    public JudgeFinding(String judge, Ending ending, int attempts, int httpStatus, long tokens) {
+        this(judge, ending, attempts, httpStatus, tokens, null, null);
+    }
 
     /** The {@link #httpStatus()} of a finding with no failed HTTP attempt. */
     public static final int NO_STATUS = 0;

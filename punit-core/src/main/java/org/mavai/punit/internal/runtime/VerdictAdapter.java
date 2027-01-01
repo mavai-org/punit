@@ -620,7 +620,7 @@ public final class VerdictAdapter {
     }
 
     private static LatencyInput toLatencyInput(EngineRunSummary engine, boolean enforced) {
-        // Only samples whose contract evaluated to Outcome.ok
+        // Only samples whose contract passed every applicable criterion
         // contribute to the percentiles. The latency dimension at
         // the verdict layer is purely descriptive — declared
         // latency thresholds are gated at the criterion layer via
@@ -632,7 +632,7 @@ public final class VerdictAdapter {
         if (lat.sampleCount() == 0 && !enforced) {
             return null;
         }
-        int contributing = engine.successes();
+        int contributing = lat.sampleCount();
         return new LatencyInput(
                 contributing,                          // contributing (passing) samples
                 engine.samplesExecuted(),              // total samples

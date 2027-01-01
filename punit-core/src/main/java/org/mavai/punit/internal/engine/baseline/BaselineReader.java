@@ -82,7 +82,7 @@ public final class BaselineReader {
             throw new IllegalArgumentException(
                     "Failed to parse baseline file " + baselineFile + ": " + e.getMessage(), e);
         }
-        Optional<String> integrityWarning = record.factorsFingerprint().equals("family")
+        Optional<String> integrityWarning = record.factorsFingerprint().equals(AssessmentBaseline.FAMILY_FACTORS)
                 ? Optional.empty() : BaselineIntegrity.verify(content, baselineFile);
         return new LoadedBaseline(record, integrityWarning);
     }
@@ -169,11 +169,16 @@ public final class BaselineReader {
 
     /** Filter the identity tuple before projecting any criterion out of the record. */
     Optional<BaselineRecord> matchingAssessment(Path file, String contract, String service,
-            String inputs, CovariateProfile profile) throws IOException {
+            String inputs, CovariateProfile profile,
+            Map<String, Map<String, String>> decisionJudges) throws IOException {
         String content = Files.readString(file, StandardCharsets.UTF_8);
         Map<String, Object> root = loadYaml(content);
         if (!contract.equals(root.get("serviceContractId")) || !service.equals(root.get("serviceName"))
                 || !inputs.equals(root.get("inputsIdentity")) || !profile.values().equals(root.get("covariateProfile"))) {
+            return Optional.empty();
+        }
+        if (!decisionJudges.isEmpty() && (!decisionJudges.equals(root.get("decisionJudgeIdentity"))
+                || decisionJudges.values().stream().anyMatch(row -> !"verified".equals(row.get("state"))))) {
             return Optional.empty();
         }
         if (!AssessmentBaseline.VERSION.equals(root.get("schemaVersion"))) {
@@ -224,7 +229,7 @@ public final class BaselineReader {
                     latency.sortedPassingLatenciesMs(), latency.contributingSamples(), total));
         }
         return new BaselineRecord(requireString(root, "serviceContractId"), requireString(root, "serviceName"),
-                "family", requireString(root, "inputsIdentity"), total, requireInstant(root, "generatedAt"),
+                AssessmentBaseline.FAMILY_FACTORS, requireString(root, "inputsIdentity"), total, requireInstant(root, "generatedAt"),
                 statistics, parseCovariates(Map.of(FIELD_COVARIATES, requireMap(root, "covariateProfile"))),
                 latency, root.containsKey("expiresInDays") ? requireInt(root, "expiresInDays") : 0);
     }

@@ -90,7 +90,18 @@ public interface ServiceContract<FT, IT, OT> extends Contract<IT, OT> {
         String inputExcerpt();
     }
 
-    record AssessmentCorpus(String service, String inputsIdentity) {}
+    record AssessmentCorpus(String service, String inputsIdentity, Map<String, Map<String, String>> decisionJudges,
+            Map<String, String> decisionFactors) {
+        public AssessmentCorpus(String service, String inputsIdentity) {
+            this(service, inputsIdentity, Map.of(), Map.of());
+        }
+
+        public AssessmentCorpus {
+            decisionFactors = Map.copyOf(decisionFactors);
+            decisionJudges = decisionJudges.entrySet().stream().collect(
+                    java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> Map.copyOf(entry.getValue())));
+        }
+    }
 
     default java.util.Optional<AssessmentCorpus> assessmentCorpus() {
         return java.util.Optional.empty();
