@@ -342,7 +342,7 @@ public final class VerdictAdapter {
                             v.criterionId(), v.verdict(), counts.pass(), counts.fail(), 0)
                     : inferentialRow(v, decision);
             rows.add(row.judged(counts.undecided(), decidedByJudgeFailures(decision),
-                    judging.judges(v.criterionId())));
+                    judging.judges(v.criterionId())).withServiceDelivery(counts.serviceDelivery()));
         }
         return new PerCriterionStructure(
                 rows, evaluation.compositeVerdict(), mode);

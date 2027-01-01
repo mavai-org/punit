@@ -2434,9 +2434,22 @@ to the published **mavai verdict schema**:
 
 - Namespace: `http://mavai.org/verdict/1.0`
 - Root: `<verdict-record>`
-- Schema: punit writes verdict-1.12 records; the `verdict-1.x.xsd`
-  revisions bundled in `punit-report` are vendored from the published
-  mavai schema releases.
+- PUnit writes verdict-1.12 records or verdict-1.15 when reporting choice evidence.
+  The bundled `verdict-1.x.xsd` revisions come from published mavai schema releases.
+
+**Service delivery counts.** For each criterion, `CriterionRow.serviceDelivery()`
+reports whether delivery evidence was collected. When present,
+`undeliveredByCause()` counts the final cause once per exhausted service
+trial. A recovered retry adds nothing. An outage affecting two criteria
+appears in both rows, so summing the rows would count it twice.
+A judge outage belongs to the judge's own breakdown. These diagnostics
+do not change the scoring rule.
+
+The reader accepts candidate verdict-1.16 records with a
+`service-delivery` block on each criterion. An empty block means zero
+undelivered service calls. Older records lack coverage and return an
+empty optional. The default XML writer retains the released formats
+until compatible readers are distributed.
 
 The schema covers identity, verdict, criterion results with their
 versioned decision rules, the methodology version, the latency

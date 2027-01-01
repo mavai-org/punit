@@ -24,6 +24,7 @@ import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.EnforcementMode;
 import org.mavai.punit.api.spec.JudgeActivity;
 import org.mavai.punit.api.spec.PostconditionStandings;
+import org.mavai.punit.api.spec.ServiceDelivery;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.verdict.CriterionMode;
 import org.mavai.punit.verdict.CriterionRow;
@@ -247,7 +248,8 @@ public final class VerdictXmlReader {
                     .equals(r.getAttribute("mode"))) {
                 criteria.add(CriterionRow.observational(
                         r.getAttribute("id"), v, pass, fail, inc)
-                        .judged(undecided, decidedByJudgeFailures, judges));
+                        .judged(undecided, decidedByJudgeFailures, judges)
+                        .withServiceDelivery(readServiceDelivery(r)));
                 continue;
             }
             double observed = optionalAttribute(r, "observed-rate")
@@ -261,7 +263,8 @@ public final class VerdictXmlReader {
                     optionalAttribute(r, "required-pass")
                             .map(c -> OptionalInt.of(Integer.parseInt(c)))
                             .orElse(OptionalInt.empty()))
-                    .judged(undecided, decidedByJudgeFailures, judges));
+                    .judged(undecided, decidedByJudgeFailures, judges)
+                    .withServiceDelivery(readServiceDelivery(r)));
         }
         Verdict composite = compositeEl
                 .map(e -> Verdict.valueOf(e.getAttribute("value")))
@@ -280,6 +283,37 @@ public final class VerdictXmlReader {
                 .orElse(EnforcementMode.ENFORCED);
         return Optional.of(new PerCriterionStructure(
                 criteria, composite, mode));
+    }
+
+    private static Optional<ServiceDelivery> readServiceDelivery(Element row) {
+        boolean covered = VerdictXmlWriter.DELIVERY_VERSION.equals(
+                row.getOwnerDocument().getDocumentElement().getAttribute("version"));
+        NodeList blocks = row.getElementsByTagNameNS(VerdictXmlWriter.NAMESPACE, "service-delivery");
+        if (blocks.getLength() != (covered ? 1 : 0)) {
+            throw new XmlReadException("Service coverage does not match verdict version", null);
+        }
+        if (!covered) {
+            return Optional.empty();
+        }
+        var block = blocks.item(0);
+        if (block.getParentNode() != row) {
+            throw new XmlReadException("Misplaced service delivery", null);
+        }
+        Map<DeliveryCause, Integer> counts = new HashMap<>();
+        for (var child = block.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (!(child instanceof Element entry)) {
+                continue;
+            }
+            if (!VerdictXmlWriter.NAMESPACE.equals(entry.getNamespaceURI())
+                    || !"undelivered".equals(entry.getLocalName())) {
+                throw new XmlReadException("Invalid service delivery entry", null);
+            }
+            DeliveryCause cause = deliveryCause(entry.getAttribute("cause"));
+            if (counts.put(cause, Integer.valueOf(entry.getAttribute("count").trim())) != null) {
+                throw new XmlReadException("Duplicate service delivery cause", null);
+            }
+        }
+        return Optional.of(new ServiceDelivery(counts));
     }
 
     /** What each judge a criterion row names did. */

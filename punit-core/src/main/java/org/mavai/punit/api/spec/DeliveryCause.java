@@ -2,6 +2,7 @@ package org.mavai.punit.api.spec;
 
 import java.util.Optional;
 
+import org.mavai.outcome.Failure;
 import org.mavai.outcome.Outcome;
 
 /**
@@ -98,6 +99,12 @@ public enum DeliveryCause {
             }
         }
         return Optional.empty();
+    }
+
+    /** Recognise a delivery only by the reserved failure namespace and token. */
+    public static Optional<DeliveryCause> ofFailure(Failure failure) {
+        return NAMESPACE.equals(failure.id().namespace())
+                ? ofToken(failure.id().name()) : Optional.empty();
     }
 
     /**

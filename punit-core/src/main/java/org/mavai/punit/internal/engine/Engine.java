@@ -2,6 +2,7 @@ package org.mavai.punit.internal.engine;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,7 @@ import org.mavai.punit.api.judge.JudgeFinding;
 import org.mavai.punit.api.spec.BaselineProvider;
 import org.mavai.punit.api.spec.Configuration;
 import org.mavai.punit.api.spec.CriterionSampleCounts;
+import org.mavai.punit.api.spec.DeliveryCause;
 import org.mavai.punit.api.spec.EarlyTerminationContext;
 import org.mavai.punit.api.spec.EngineResult;
 import org.mavai.punit.api.spec.ExceptionPolicy;
@@ -32,6 +34,7 @@ import org.mavai.punit.api.spec.SampleClassification;
 import org.mavai.punit.api.spec.SampleExecutor;
 import org.mavai.punit.api.spec.SampleObserver;
 import org.mavai.punit.api.spec.SampleSummary;
+import org.mavai.punit.api.spec.ServiceDelivery;
 import org.mavai.punit.api.spec.StoppedRun;
 import org.mavai.punit.api.spec.Trial;
 import org.mavai.punit.api.spec.Spec;
@@ -345,7 +348,7 @@ public final class Engine {
          * its judge was asked for, and is counted nowhere else: its
          * other criteria were not all evaluated.
          */
-        private void recordStop(int index, JudgeDefectException defect, String criterion) {
+        private synchronized void recordStop(int index, JudgeDefectException defect, String criterion) {
             for (var declared : serviceContract.criteria().asList()) {
                 criterionCounts.computeIfAbsent(declared.id(), k -> new MutableCriterionCounts());
             }
@@ -370,7 +373,7 @@ public final class Engine {
             return SampleClassification.classify(serviceContract, typed);
         }
 
-        private void record(int index, ServiceContractOutcome<?, OT> stamped,
+        private synchronized void record(int index, ServiceContractOutcome<?, OT> stamped,
                             SampleClassification classification) {
             tracker.recordSampleTokens(classification.tokens());
             allForLatency.add(stamped);
@@ -466,6 +469,7 @@ public final class Engine {
             int conditionFail = 0;
             int transformFail = 0;
             int applyFail = 0;
+            final Map<DeliveryCause, Integer> serviceFailures = new EnumMap<>(DeliveryCause.class);
             int undecided = 0;
         }
 
@@ -475,8 +479,8 @@ public final class Engine {
             // outcome was constructed without per-criterion detail (test
             // fixtures using the back-compat constructor).
             if (stamped.criterionSampleResults().isEmpty()
-                    && stamped.value() instanceof Outcome.Fail<OT>) {
-                recordApplyFailure();
+                    && stamped.value() instanceof Outcome.Fail<OT> failure) {
+                recordApplyFailure(DeliveryCause.ofFailure(failure.failure()));
                 return;
             }
             for (var entry : stamped.criterionSampleResults()) {
@@ -509,10 +513,11 @@ public final class Engine {
          * contract's declarations, since the sample itself carries no
          * per-criterion detail to record from.
          */
-        private void recordApplyFailure() {
+        private void recordApplyFailure(Optional<DeliveryCause> cause) {
             for (var criterion : serviceContract.criteria().asList()) {
-                criterionCounts.computeIfAbsent(criterion.id(),
-                        k -> new MutableCriterionCounts()).applyFail++;
+                var counts = criterionCounts.computeIfAbsent(criterion.id(), k -> new MutableCriterionCounts());
+                counts.applyFail++;
+                cause.ifPresent(c -> counts.serviceFailures.merge(c, 1, Integer::sum));
             }
         }
 
@@ -559,7 +564,7 @@ public final class Engine {
                 MutableCriterionCounts c = e.getValue();
                 out.add(new CriterionSampleCounts(
                         e.getKey(), c.pass, c.conditionFail, c.transformFail, c.applyFail,
-                        c.undecided));
+                        c.undecided, Optional.of(new ServiceDelivery(c.serviceFailures))));
             }
             return List.copyOf(out);
         }

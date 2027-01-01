@@ -431,7 +431,7 @@ public final class PassRate<OT> implements Criterion<OT, PerCriterionPassRateSta
             // successes; here it is its own count.
             return List.of(new CriterionSampleCounts(
                     only.criterionId(), summary.successes() - only.undecided(),
-                    summary.failures(), only.transformFail(), 0, only.undecided()));
+                    summary.failures(), only.transformFail(), 0, only.undecided(), only.serviceDelivery()));
         }
         if (!recorded.isEmpty()) {
             return recorded;

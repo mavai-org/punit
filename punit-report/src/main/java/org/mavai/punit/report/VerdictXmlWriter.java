@@ -74,6 +74,18 @@ public final class VerdictXmlWriter {
      */
     static final String NAMESPACE = "http://mavai.org/verdict/1.0";
     static final String VERSION = "1.12";
+    static final String DELIVERY_VERSION = "1.16";
+    private final boolean includeServiceDelivery;
+
+    /** Emits the versions supported by the released report reader. */
+    public VerdictXmlWriter() {
+        this(false);
+    }
+
+    // Exercise the candidate schema before the compatible renderer is distributed.
+    VerdictXmlWriter(boolean includeServiceDelivery) {
+        this.includeServiceDelivery = includeServiceDelivery;
+    }
 
     private static final XMLOutputFactory OUTPUT_FACTORY = XMLOutputFactory.newFactory();
 
@@ -107,7 +119,8 @@ public final class VerdictXmlWriter {
         w.writeDefaultNamespace(NAMESPACE);
         boolean choiceEvidence = v.perCriterion().stream().flatMap(rows -> rows.criteria().stream())
                 .flatMap(row -> row.judges().stream()).anyMatch(j -> !j.choiceChecks().isEmpty());
-        w.writeAttribute("version", choiceEvidence ? "1.15" : VERSION);
+        boolean covered = v.perCriterion().map(this::hasDeliveryCoverage).orElse(false);
+        w.writeAttribute("version", covered ? DELIVERY_VERSION : choiceEvidence ? "1.15" : VERSION);
         w.writeAttribute("methodology-version", Methodology.VERSION);
         w.writeAttribute("timestamp", v.timestamp().toString());
         w.writeAttribute("generator", resolveGenerator());
@@ -259,12 +272,17 @@ public final class VerdictXmlWriter {
         return identity.length() <= 256 ? identity : identity.substring(0, 256);
     }
 
+    private boolean hasDeliveryCoverage(PerCriterionStructure pc) {
+        return includeServiceDelivery && pc.criteria().stream().anyMatch(row -> row.serviceDelivery().isPresent());
+    }
+
     private void writePerCriterion(XMLStreamWriter w, ProbabilisticTestVerdict v)
             throws XMLStreamException {
         if (v.perCriterion().isEmpty()) {
             return;
         }
         PerCriterionStructure pc = v.perCriterion().get();
+        boolean covered = hasDeliveryCoverage(pc);
         w.writeStartElement("per-criterion");
         for (CriterionRow row : pc.criteria()) {
             w.writeStartElement("criterion");
@@ -301,6 +319,17 @@ public final class VerdictXmlWriter {
             }
             for (JudgeActivity judge : row.judges()) {
                 writeJudge(w, judge);
+            }
+            if (covered) {
+                var delivery = row.serviceDelivery().orElseThrow(
+                        () -> new IllegalArgumentException("Missing service coverage for " + row.criterionId()));
+                w.writeStartElement("service-delivery");
+                for (var entry : delivery.undeliveredByCause().entrySet()) {
+                    w.writeEmptyElement("undelivered");
+                    w.writeAttribute("cause", entry.getKey().token());
+                    w.writeAttribute("count", entry.getValue().toString());
+                }
+                w.writeEndElement();
             }
             w.writeEndElement();
         }

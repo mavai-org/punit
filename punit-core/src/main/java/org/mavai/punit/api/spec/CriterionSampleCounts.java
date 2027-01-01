@@ -1,6 +1,7 @@
 package org.mavai.punit.api.spec;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Per-criterion sample-outcome counts across a run, keyed by the
@@ -42,6 +43,7 @@ import java.util.Objects;
  * zero, which means the entire run had zero samples and the
  * feasibility gate has independently refused the test.
  *
+ * @param serviceDelivery final delivery diagnostics, absent for uninstrumented counts
  * @param criterionId  the criterion's stable identifier
  * @param pass         count of samples whose per-criterion outcome was
  *                     PASS
@@ -59,9 +61,21 @@ public record CriterionSampleCounts(
         int conditionFail,
         int transformFail,
         int applyFail,
-        int undecided) {
+        int undecided,
+        Optional<ServiceDelivery> serviceDelivery) {
+
+    /** Counts from a source without service delivery coverage. */
+    public CriterionSampleCounts(String criterionId, int pass, int conditionFail, int transformFail,
+            int applyFail, int undecided) {
+        this(criterionId, pass, conditionFail, transformFail, applyFail, undecided, Optional.empty());
+    }
 
     public CriterionSampleCounts {
+        Objects.requireNonNull(serviceDelivery, "serviceDelivery");
+        if (serviceDelivery.isPresent()
+                && serviceDelivery.get().total() > (long) conditionFail + transformFail + applyFail + undecided) {
+            throw new IllegalArgumentException("Service delivery count exceeds non-passing trials");
+        }
         Objects.requireNonNull(criterionId, "criterionId");
         if (undecided < 0) {
             throw new IllegalArgumentException(

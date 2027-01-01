@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 import org.mavai.punit.api.spec.JudgeActivity;
+import org.mavai.punit.api.spec.ServiceDelivery;
 import org.mavai.punit.api.spec.Verdict;
 import org.mavai.punit.statistics.DecisionRule;
 
@@ -62,6 +63,7 @@ import org.mavai.punit.statistics.DecisionRule;
  *                      its rule gave different results with the undecided
  *                      trials counted as fails and as passes
  * @param judges        what each judge the criterion names did
+ * @param serviceDelivery measured service causes, absent for legacy records
  */
 // mavai-ref: JVI-8E4WNW5 — do not remove (resolves in mavai-orchestrator)
 public record CriterionRow(
@@ -77,7 +79,17 @@ public record CriterionRow(
         CriterionMode mode,
         int undecided,
         boolean decidedByJudgeFailures,
-        List<JudgeActivity> judges) {
+        List<JudgeActivity> judges,
+        Optional<ServiceDelivery> serviceDelivery) {
+
+    /** Compatibility constructor for rows without service diagnostics. */
+    public CriterionRow(String criterionId, Verdict verdict, int pass, int fail, int inconclusive,
+            double observedRate, double threshold, Optional<DecisionRule> decisionRule,
+            OptionalInt requiredPass, CriterionMode mode, int undecided,
+            boolean decidedByJudgeFailures, List<JudgeActivity> judges) {
+        this(criterionId, verdict, pass, fail, inconclusive, observedRate, threshold,
+                decisionRule, requiredPass, mode, undecided, decidedByJudgeFailures, judges, Optional.empty());
+    }
 
     /** A row of a criterion that names no judge. */
     public CriterionRow(
@@ -138,6 +150,10 @@ public record CriterionRow(
     }
 
     public CriterionRow {
+        Objects.requireNonNull(serviceDelivery, "serviceDelivery");
+        if (serviceDelivery.isPresent() && serviceDelivery.get().total() > (long) fail + undecided) {
+            throw new IllegalArgumentException("Service delivery count exceeds non-passing trials");
+        }
         Objects.requireNonNull(criterionId, "criterionId");
         Objects.requireNonNull(verdict, "verdict");
         Objects.requireNonNull(decisionRule, "decisionRule");
@@ -183,7 +199,14 @@ public record CriterionRow(
             List<JudgeActivity> judges) {
         return new CriterionRow(criterionId, verdict, pass, fail, inconclusive, observedRate,
                 threshold, decisionRule, requiredPass, mode, undecided, decidedByJudgeFailures,
-                judges);
+                judges, serviceDelivery);
+    }
+
+    /** Attach service coverage independently of the judge breakdown. */
+    public CriterionRow withServiceDelivery(Optional<ServiceDelivery> coverage) {
+        return new CriterionRow(criterionId, verdict, pass, fail, inconclusive, observedRate,
+                threshold, decisionRule, requiredPass, mode, undecided, decidedByJudgeFailures,
+                judges, coverage);
     }
 
     /**
